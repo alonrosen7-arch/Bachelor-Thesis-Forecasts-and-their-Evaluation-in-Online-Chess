@@ -1,0 +1,17 @@
+# Data (public, but large) -- created by daten_vorbereiten.py
+daten/
+*.parquet
+
+# Output of the scripts (tables and figures are copied into the thesis by hand)
+figures/
+tables/
+
+# Secrets: the Hugging Face token is only ever passed as an environment variable
+.env
+
+# Old helper script, not needed for any number in the thesis
+farbe_check.py
+
+# Python
+__pycache__/
+*.pyc
