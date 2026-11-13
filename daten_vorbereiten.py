@@ -6,6 +6,7 @@ Ablauf:
      von Hugging Face gelesen und als kleine Datei im Ordner "daten/spalten/JJJJ-MM" gespeichert.
      Bricht der Download ab: einfach neu starten, fertige Teile werden uebersprungen.
   b) Aus allen Teilen wird der Analysedatensatz gebaut:
+     - nur gewertete Bullet- und Blitzpartien, ohne UltraBullet (eigene Wertung) und ohne BOTs
      - aktive Spieler: mindestens MIN_GAMES Partien im Monat (je Tempo)
      - pro Partie: Ergebnis, Prognose, Wertungen, Ergebnis der vorigen Partie usw.
      - Zufallsstichprobe der aktiven Spieler (STICHPROBE_PROZENT), damit die Analyse
@@ -15,6 +16,7 @@ Ablauf:
 Starten (im Ordner Bachelorarbeit, vorher Token setzen: $env:HF_TOKEN = "hf_..."):
     python daten_vorbereiten.py 2025 3            # ganzer Maerz 2025, mind. 50 Partien
     python daten_vorbereiten.py 2025 3 50 10      # ... mind. 50 Partien, 10 % der Spieler
+    python daten_vorbereiten.py 2025 3 --nur-bauen  # nur Datensatz neu bauen (Teile schon geladen)
 """
 
 import os
@@ -25,17 +27,20 @@ from pathlib import Path
 import duckdb
 from huggingface_hub import HfApi
 
-YEAR = int(sys.argv[1]) if len(sys.argv) > 1 else 2025
-MONTH = int(sys.argv[2]) if len(sys.argv) > 2 else 3
-MIN_GAMES = int(sys.argv[3]) if len(sys.argv) > 3 else 50
-STICHPROBE_PROZENT = int(sys.argv[4]) if len(sys.argv) > 4 else 10
+NUR_BAUEN = "--nur-bauen" in sys.argv          # nur Schritt b), ohne Download und ohne Token
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+YEAR = int(ARGS[0]) if len(ARGS) > 0 else 2025
+MONTH = int(ARGS[1]) if len(ARGS) > 1 else 3
+MIN_GAMES = int(ARGS[2]) if len(ARGS) > 2 else 50
+STICHPROBE_PROZENT = int(ARGS[3]) if len(ARGS) > 3 else 10
 MAX_PAUSE_MIN = 30  # vorige Partie zaehlt nur, wenn sie hoechstens 30 Minuten her ist
 
 REPO = "Lichess/standard-chess-games"
 ORDNER = Path(__file__).resolve().parent
 MONAT = f"{YEAR}-{MONTH:02d}"
 SPALTEN_DIR = ORDNER / "daten" / "spalten" / MONAT
-TMP_DIR = ORDNER / "daten" / "tmp"
+# Ordner fuer grosse Zwischenergebnisse; per Umgebungsvariable DUCKDB_TMP aenderbar
+TMP_DIR = Path(os.environ.get("DUCKDB_TMP", ORDNER / "daten" / "tmp"))
 OUT = ORDNER / f"analysedaten_{MONAT}.parquet"
 
 SPALTEN = ("Site, White, Black, Result, WhiteElo, BlackElo, WhiteRatingDiff, BlackRatingDiff, "
@@ -112,6 +117,9 @@ def baue_datensatz(dateien):
                CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo
         FROM read_parquet([{liste}])
         WHERE Event ILIKE 'Rated%'
+          -- UltraBullet hat bei Lichess eine EIGENE Wertung und gehoert nicht zu Bullet
+          -- (der Download-Filter '%Bullet%' erfasst es mit; korrigiert am 13.11.2026)
+          AND Event NOT ILIKE '%UltraBullet%'
           AND Result IN ('1-0', '0-1', '1/2-1/2')
           AND coalesce(WhiteTitle, '') <> 'BOT' AND coalesce(BlackTitle, '') <> 'BOT'
     """)
@@ -180,4 +188,11 @@ def baue_datensatz(dateien):
 
 
 if __name__ == "__main__":
-    baue_datensatz(lade_spalten())
+    if NUR_BAUEN:
+        dateien = sorted(SPALTEN_DIR.glob("*.parquet"))
+        if not dateien:
+            sys.exit(f"Keine heruntergeladenen Teile in {SPALTEN_DIR}.")
+        print(f"{MONAT}: baue nur den Datensatz aus {len(dateien)} vorhandenen Teilen.")
+        baue_datensatz(dateien)
+    else:
+        baue_datensatz(lade_spalten())

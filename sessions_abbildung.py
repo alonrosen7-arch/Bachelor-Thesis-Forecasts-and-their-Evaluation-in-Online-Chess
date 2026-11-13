@@ -8,7 +8,7 @@ Datengrundlage:
   - Spielerstichprobe aus analysedaten_2025-03.parquet (gleiche Spieler wie in der Analyse)
 
 Definitionen (wie in der Analyse):
-  - nur gewertete Bullet- und Blitzpartien, ohne BOTs
+  - nur gewertete Bullet- und Blitzpartien (ohne UltraBullet), ohne BOTs
   - Abstand = Zeit zwischen dem Start der vorigen und dem Start der aktuellen Partie
     desselben Spielers im selben Tempo
   - Session = Folge von Partien mit hoechstens 30 Minuten Abstand
@@ -51,6 +51,7 @@ con.sql(f"""
                CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo
         FROM read_parquet('{pfad(SPALTEN)}')
         WHERE Event ILIKE 'Rated%'
+          AND Event NOT ILIKE '%UltraBullet%'   -- eigene Wertung, wie in daten_vorbereiten.py
           AND Result IN ('1-0', '0-1', '1/2-1/2')
           AND coalesce(WhiteTitle, '') <> 'BOT' AND coalesce(BlackTitle, '') <> 'BOT'
     )

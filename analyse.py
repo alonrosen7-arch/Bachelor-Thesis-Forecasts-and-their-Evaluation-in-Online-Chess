@@ -5,8 +5,9 @@ Liest den Analysedatensatz aus Schritt 1 und erzeugt, getrennt fuer Bullet und B
   0. Verteilung der Wertungen (um eine Untergrenze MIN_WERTUNG festzulegen)
   1. Deskriptive Statistik
   2. Brier-Score und CORP-Reliability-Diagramm mit Zerlegung (nach Niederlage vs. nach Sieg)
-  3. t-Tests (Einstichprobe und Welch)
-  4. Regressionen: (1) naiv, (2) bereinigt mit der Wertung vor der vorigen Partie
+  3. Einfache Mincer-Zarnowitz-Regression S = a + b E (Kalibrierung)
+  4. Regressionen: (1) naiv, (2) bereinigt mit der Wertung vor der vorigen Partie,
+     dazu die Haupttests H1 und H2 laut Testplan
   5. Robustheit: mit niedrigen Wertungen, ohne Remis
 
 Ergebnisse: Ausgabe im Terminal, Diagramme im Ordner "figures/<Monat>",
@@ -201,27 +202,24 @@ def brier_test(df):
     return t
 
 
+# (Die frueheren t-Tests wurden am 13.11.2026 entfernt: die Regressionen unten beantworten
+#  dieselbe Frage mit Kontrollvariablen und geclusterten Standardfehlern.)
+
+
 # ---------------------------------------------------------------------------
-# 3. t-Tests
+# 3. Kalibrierung: einfache Mincer-Zarnowitz-Regression S = a + b E
 # ---------------------------------------------------------------------------
-def t_tests(df):
-    print("\n=== 3. t-Tests (naiv: nehmen unabhaengige Partien an) ===")
-    zeilen = []
+def mincer_zarnowitz(df):
+    """Klassischer Kalibrierungstest: Regression des Ergebnisses NUR auf die Prognose.
+    Kalibriert heisst a = 0 und b = 1. Standardfehler nach Spieler geclustert."""
+    print("\n=== 3. Einfache Mincer-Zarnowitz-Regression S = a + b E (Kalibrierung) ===")
     for tempo, d in df.groupby("tempo"):
-        # Einstichprobe: Ist die mittlere Ueberraschung insgesamt null?
-        t1, p1 = stats.ttest_1samp(d["u"], 0.0)
-        zeilen.append({"tempo": tempo, "Test": "one-sample: mean(S-E) = 0",
-                       "Differenz": d["u"].mean(), "t": t1, "p": p1})
-        # Welch: Ueberraschung nach Niederlage vs. nach Sieg
-        a = d.loc[d["vorige"] == "Niederlage", "u"]
-        b = d.loc[d["vorige"] == "Sieg", "u"]
-        t2, p2 = stats.ttest_ind(a, b, equal_var=False)
-        zeilen.append({"tempo": tempo, "Test": "Welch: after loss vs. after win",
-                       "Differenz": a.mean() - b.mean(), "t": t2, "p": p2})
-    t = pd.DataFrame(zeilen)
-    print(t.round(5).to_string(index=False))
-    als_latex(t.round(5), "ttests.tex", "t-tests", "tab:ttests", index=False)
-    return t
+        d = d.dropna(subset=["e_vorher_wertung"])  # dieselben Partien wie in den Regressionen
+        m = ols_cluster(d["s"], sm.add_constant(d[["e"]]), pd.factorize(d["spieler"])[0])
+        f = m.f_test("const = 0, e = 1")
+        print(f"{tempo:6s} a = {m.params['const']:.4f} (SE {m.bse['const']:.4f}), "
+              f"b = {m.params['e']:.4f} (SE {m.bse['e']:.4f}), "
+              f"F-Test a=0, b=1: F = {float(f.fvalue):.1f}, p = {float(f.pvalue):.4g}")
 
 
 # ---------------------------------------------------------------------------
@@ -270,6 +268,19 @@ def regressionen(df):
             se = m.bse["niederlage_vorher"]
             print(f"{name:22s} Koeffizient 'Niederlage vorher' = {c:+.4f} (SE {se:.4f}, p = {m.pvalues['niederlage_vorher']:.4f})")
         print(f"Mincer-Zarnowitz-Test a=0, b=1 in (1): F = {float(mz.fvalue):.2f}, p = {float(mz.pvalue):.4f}")
+
+        # Haupttests laut Testplan (TESTPLAN_2025-04.md), beide in Modell (1), Niveau je 0.025:
+        #   H1: c = c2 = 0 (vorige Niederlage UND voriges Remis haben keinen Einfluss), F-Test
+        #   H2: c >= 0 gegen c < 0, einseitiger Test auf den Koeffizienten der Niederlage
+        h1 = m1.f_test("niederlage_vorher = 0, remis_vorher = 0")
+        t_c = m1.tvalues["niederlage_vorher"]
+        # einseitig: kleine Werte von c sprechen gegen H0; Normalverteilung wie bei den
+        # geclusterten p-Werten von statsmodels
+        p_h2 = stats.norm.cdf(t_c)
+        print(f"HAUPTTEST H1 (c = c2 = 0):  F = {float(h1.fvalue):.2f}, p = {float(h1.pvalue):.4g}"
+              f"  -> {'abgelehnt' if float(h1.pvalue) < 0.025 else 'nicht abgelehnt'} (Niveau 0.025)")
+        print(f"HAUPTTEST H2 (c < 0, einseitig): t = {t_c:.2f}, p = {p_h2:.4g}"
+              f"  -> {'abgelehnt' if p_h2 < 0.025 else 'nicht abgelehnt'} (Niveau 0.025)")
 
         schreibe_regressionstabelle(modelle, tempo, d["spieler"].nunique())
 
@@ -369,7 +380,7 @@ if __name__ == "__main__":
         df = df_alle
     deskriptiv(df)
     brier_und_reliability(df)
-    t_tests(df)
+    mincer_zarnowitz(df)
     regressionen(df)
     robustheit(df_alle, df)
     print(f"\nFertig. Diagramme in 'figures/{FIG.name}', LaTeX-Tabellen in 'tables/{TAB.name}'.")
