@@ -1,21 +1,21 @@
 """
-Abbildung: Zeit zwischen aufeinanderfolgenden Partien und Laenge der Sessions.
+Figure: time between consecutive games and length of the sessions.
 
-Idee nach Gee et al. (2026), Figure 2, mit den eigenen Daten (Maerz 2025).
+Idea from Gee et al. (2026), Figure 2, with the data of this thesis (March 2025).
 
-Datengrundlage:
-  - Rohspalten aus daten_vorbereiten.py (Ordner daten/spalten/2025-03)
-  - Spielerstichprobe aus analysedaten_2025-03.parquet (gleiche Spieler wie in der Analyse)
+Data:
+  - raw columns from daten_vorbereiten.py (folder daten/spalten/2025-03)
+  - player sample from analysedaten_2025-03.parquet (same players as in the analysis)
 
-Definitionen (wie in der Analyse):
-  - nur gewertete Bullet- und Blitzpartien (ohne UltraBullet), ohne BOTs
-  - Abstand = Zeit zwischen dem Start der vorigen und dem Start der aktuellen Partie
-    desselben Spielers im selben Tempo
-  - Session = Folge von Partien mit hoechstens 30 Minuten Abstand
+Definitions (as in the analysis):
+  - rated bullet and blitz games only (without UltraBullet), without BOTs
+  - gap = time between the start of the previous and the start of the current game
+    of the same player in the same time control
+  - session = sequence of games with gaps of at most 30 minutes
 
-Starten (im Ordner Bachelorarbeit):
+Run:
     python sessions_abbildung.py
-Ergebnis: figures/sessions.pdf und Kennzahlen in der Konsole
+Result: figures/sessions.pdf and key figures in the console
 """
 
 import sys
@@ -51,7 +51,7 @@ con.sql(f"""
                CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo
         FROM read_parquet('{pfad(SPALTEN)}')
         WHERE Event ILIKE 'Rated%'
-          AND Event NOT ILIKE '%UltraBullet%'   -- eigene Wertung, wie in daten_vorbereiten.py
+          AND Event NOT ILIKE '%UltraBullet%'   -- own rating, as in daten_vorbereiten.py
           AND Result IN ('1-0', '0-1', '1/2-1/2')
           AND coalesce(WhiteTitle, '') <> 'BOT' AND coalesce(BlackTitle, '') <> 'BOT'
     )
@@ -99,7 +99,7 @@ print(con.sql("""
     FROM sessions GROUP BY 1 ORDER BY 1
 """).df().to_string(index=False))
 
-# ---------------- Abbildung ----------------
+# ---------------- Figure ----------------
 plt.rcParams.update({"font.size": 9, "font.family": "serif"})
 fig, ax = plt.subplots(2, 2, figsize=(6.3, 4.6))
 for spalte, tempo in enumerate(["Blitz", "Bullet"]):
@@ -117,7 +117,7 @@ for spalte, tempo in enumerate(["Blitz", "Bullet"]):
 
     p = con.sql(f"SELECT partien FROM sessions WHERE tempo = '{tempo}'"
                 ).fetchnumpy()["partien"].astype(float)
-    # Klassengrenzen auf halben Zahlen, damit jede Klasse ganze Partienzahlen enthaelt
+    # bin edges on half numbers, so that every bin contains whole numbers of games
     bins = np.unique(np.round(np.logspace(0, np.log10(p.max() + 1), 30))) - 0.5
     bins = np.append(bins, p.max() + 0.5)
     ax[1, spalte].hist(p, bins=bins, color="0.3")
@@ -136,6 +136,6 @@ ax[1, 0].set_ylabel("Number of sessions")
 fig.tight_layout()
 OUT.parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(OUT)
-if len(sys.argv) > 3:  # optional: zusaetzliche PNG-Vorschau
+if len(sys.argv) > 3:  # optional: additional PNG preview
     fig.savefig(sys.argv[3], dpi=130)
 print(f"\nAbbildung gespeichert: {OUT}")

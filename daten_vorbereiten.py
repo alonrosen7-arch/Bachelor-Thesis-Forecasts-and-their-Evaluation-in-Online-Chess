@@ -1,23 +1,23 @@
 """
-Schritt 1: Analysedatensatz fuer einen GANZEN Monat bauen.
+Step 1: build the analysis data set for a WHOLE month.
 
-Ablauf:
-  a) Fuer jede Teildatei des Monats werden nur die benoetigten Spalten (ohne die Zuege)
-     von Hugging Face gelesen und als kleine Datei im Ordner "daten/spalten/JJJJ-MM" gespeichert.
-     Bricht der Download ab: einfach neu starten, fertige Teile werden uebersprungen.
-  b) Aus allen Teilen wird der Analysedatensatz gebaut:
-     - nur gewertete Bullet- und Blitzpartien, ohne UltraBullet (eigene Wertung) und ohne BOTs
-     - aktive Spieler: mindestens MIN_GAMES Partien im Monat (je Tempo)
-     - pro Partie: Ergebnis, Prognose, Wertungen, Ergebnis der vorigen Partie usw.
-     - Zufallsstichprobe der aktiven Spieler (STICHPROBE_PROZENT), damit die Analyse
-       auf dem Laptop laeuft
-     Ergebnis: analysedaten_JJJJ-MM.parquet
+Procedure:
+  a) For every part file of the month only the required columns (without the moves) are
+     read from Hugging Face and stored as a small file in the folder "daten/spalten/YYYY-MM".
+     If the download breaks off: just start again, finished parts are skipped.
+  b) The analysis data set is built from all parts:
+     - rated bullet and blitz games only, without UltraBullet (own rating) and without BOTs
+     - active players: at least MIN_GAMES games in the month (per time control)
+     - per game: result, forecast, ratings, result of the previous game etc.
+     - random sample of the active players (STICHPROBE_PROZENT), so that the analysis
+       runs on a laptop
+     Result: analysedaten_YYYY-MM.parquet
 
-Starten (im Ordner Bachelorarbeit, vorher Token setzen: $env:HF_TOKEN = "hf_..."):
-    python daten_vorbereiten.py 2025 3            # ganzer Maerz 2025, mind. 50 Partien
-    python daten_vorbereiten.py 2025 3 50 10      # ... mind. 50 Partien, 10 % der Spieler
-    python daten_vorbereiten.py 2025 3 --nur-bauen  # nur Datensatz neu bauen (Teile schon geladen)
-    python daten_vorbereiten.py 2025 4 50 10 10   # April 2025: andere 10 % der Spieler (Gruppen 10-19)
+Run (set the token first: $env:HF_TOKEN = "hf_..."):
+    python daten_vorbereiten.py 2025 3            # all of March 2025, at least 50 games
+    python daten_vorbereiten.py 2025 3 50 10      # ... at least 50 games, 10 % of the players
+    python daten_vorbereiten.py 2025 3 --nur-bauen  # only rebuild the data set (parts already downloaded)
+    python daten_vorbereiten.py 2025 4 50 10 10   # April 2025: another 10 % of the players (groups 10-19)
 """
 
 import os
@@ -28,24 +28,24 @@ from pathlib import Path
 import duckdb
 from huggingface_hub import HfApi
 
-NUR_BAUEN = "--nur-bauen" in sys.argv          # nur Schritt b), ohne Download und ohne Token
+NUR_BAUEN = "--nur-bauen" in sys.argv          # only step b), without download and without token
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 YEAR = int(ARGS[0]) if len(ARGS) > 0 else 2025
 MONTH = int(ARGS[1]) if len(ARGS) > 1 else 3
 MIN_GAMES = int(ARGS[2]) if len(ARGS) > 2 else 50
 STICHPROBE_PROZENT = int(ARGS[3]) if len(ARGS) > 3 else 10
-# Die Spieler werden per Hash in 100 Gruppen (0-99) eingeteilt. Die Stichprobe sind die
-# Gruppen STICHPROBE_START bis STICHPROBE_START + STICHPROBE_PROZENT - 1.
-# Maerz 2025 (Exploration): Start 0, also Gruppen 0-9.
-# April 2025 (Bestaetigung): Start 10, also Gruppen 10-19 -> ANDERE Spieler als im Maerz.
+# The players are assigned to 100 groups (0-99) by a hash. The sample consists of the
+# groups STICHPROBE_START to STICHPROBE_START + STICHPROBE_PROZENT - 1.
+# March 2025 (exploration): start 0, i.e. groups 0-9.
+# April 2025 (confirmation): start 10, i.e. groups 10-19 -> DIFFERENT players than in March.
 STICHPROBE_START = int(ARGS[4]) if len(ARGS) > 4 else 0
-MAX_PAUSE_MIN = 30  # vorige Partie zaehlt nur, wenn sie hoechstens 30 Minuten her ist
+MAX_PAUSE_MIN = 30  # the previous game only counts if it started at most 30 minutes earlier
 
 REPO = "Lichess/standard-chess-games"
 ORDNER = Path(__file__).resolve().parent
 MONAT = f"{YEAR}-{MONTH:02d}"
 SPALTEN_DIR = ORDNER / "daten" / "spalten" / MONAT
-# Ordner fuer grosse Zwischenergebnisse; per Umgebungsvariable DUCKDB_TMP aenderbar
+# folder for large intermediate results; can be changed with the environment variable DUCKDB_TMP
 TMP_DIR = Path(os.environ.get("DUCKDB_TMP", ORDNER / "daten" / "tmp"))
 OUT = ORDNER / f"analysedaten_{MONAT}.parquet"
 
@@ -60,7 +60,7 @@ def pfad(p):
 def verbindung():
     con = duckdb.connect()
     TMP_DIR.mkdir(parents=True, exist_ok=True)
-    con.sql(f"SET temp_directory = '{pfad(TMP_DIR)}'")  # grosse Zwischenergebnisse auf die Festplatte
+    con.sql(f"SET temp_directory = '{pfad(TMP_DIR)}'")  # large intermediate results go to disk
     return con
 
 
@@ -69,7 +69,7 @@ def quelle(name):
 
 
 def lade_spalten():
-    """Liest je Teildatei nur die noetigen Spalten und speichert sie lokal (fortsetzbar)."""
+    """Reads only the required columns of each part file and stores them locally (resumable)."""
     token = os.environ.get("HF_TOKEN")
     if not token:
         sys.exit('Kein Token gefunden. Bitte zuerst eingeben:  $env:HF_TOKEN = "hf_..."')
@@ -88,7 +88,7 @@ def lade_spalten():
     for i, name in enumerate(teile, 1):
         ziel = SPALTEN_DIR / Path(name).name
         if ziel.exists():
-            continue  # schon erledigt
+            continue  # already done
         for versuch in range(1, 6):
             try:
                 tmp = ziel.with_suffix(".tmp")
@@ -99,7 +99,7 @@ def lade_spalten():
                 """)
                 tmp.rename(ziel)
                 break
-            except Exception as fehler:  # z. B. 429 Too Many Requests
+            except Exception as fehler:  # e.g. 429 Too Many Requests
                 warte = 60 * versuch
                 print(f"  Fehler bei {Path(name).name} (Versuch {versuch}): {str(fehler)[:120]}")
                 print(f"  Warte {warte} Sekunden ...")
@@ -123,14 +123,14 @@ def baue_datensatz(dateien):
                CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo
         FROM read_parquet([{liste}])
         WHERE Event ILIKE 'Rated%'
-          -- UltraBullet hat bei Lichess eine EIGENE Wertung und gehoert nicht zu Bullet
-          -- (der Download-Filter '%Bullet%' erfasst es mit; korrigiert am 13.11.2026)
+          -- UltraBullet has its OWN rating on Lichess and does not belong to bullet
+          -- (the download filter '%Bullet%' also matches it; corrected on 13 Nov 2026)
           AND Event NOT ILIKE '%UltraBullet%'
           AND Result IN ('1-0', '0-1', '1/2-1/2')
           AND coalesce(WhiteTitle, '') <> 'BOT' AND coalesce(BlackTitle, '') <> 'BOT'
     """)
 
-    # Jede Partie aus Sicht beider Spieler
+    # Every game from the perspective of both players
     con.sql("""
         CREATE TABLE lang AS
         SELECT partie, tempo, zeit, 'weiss' AS farbe,
@@ -147,7 +147,7 @@ def baue_datensatz(dateien):
     """)
     con.sql("DROP TABLE games")
 
-    # Vorige Partie jedes Spielers und Zahl der Partien im Monat (je Tempo)
+    # Previous game of every player and number of games in the month (per time control)
     con.sql("""
         CREATE TABLE seq AS
         SELECT *,
@@ -165,7 +165,7 @@ def baue_datensatz(dateien):
         SELECT a.partie, a.spieler, a.tempo, a.farbe, a.zeit, a.n_partien,
                a.r, a.r_geg, a.s,
                1.0 / (1 + power(10, -(a.r - a.r_geg) / 400.0)) AS e,
-               -- bereinigte Prognose: eigene Wertung VOR der vorigen Partie
+               -- adjusted forecast: own rating BEFORE the previous game
                1.0 / (1 + power(10, -((a.r - a.r_aenderung_vorher) - a.r_geg) / 400.0)) AS e_vorher_wertung,
                CASE WHEN a.s_vorher = 0   THEN 1 ELSE 0 END AS niederlage_vorher,
                CASE WHEN a.s_vorher = 0.5 THEN 1 ELSE 0 END AS remis_vorher,
@@ -177,9 +177,9 @@ def baue_datensatz(dateien):
         WHERE a.n_partien >= {MIN_GAMES}
           AND a.s_vorher IS NOT NULL
           AND date_diff('minute', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN}
-          -- jede Partie nur einmal: per Zufall (reproduzierbar) Weiss oder Schwarz
+          -- every game only once: White or Black chosen at random (reproducibly)
           AND ((hash(a.partie) % 2 = 0) = (a.farbe = 'weiss'))
-          -- Zufallsstichprobe der Spieler (reproduzierbar)
+          -- random sample of the players (reproducible)
           AND hash(a.spieler || 'stichprobe') % 100 >= {STICHPROBE_START}
           AND hash(a.spieler || 'stichprobe') % 100 < {STICHPROBE_START + STICHPROBE_PROZENT}
     """)

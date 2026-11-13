@@ -7,7 +7,9 @@ The thesis evaluates the expected score implied by Lichess ratings as a forecast
 outcomes (calibration, Brier score, CORP reliability diagrams) and tests whether the result
 of a player's previous game predicts the forecast error in the next game.
 
-Comments in the code are written in German.
+Comments in the code are written in English. The names of files, functions and variables
+and the messages printed in the terminal are German (for example `niederlage_vorher` =
+loss in the previous game, `wertung` = rating, `partie` = game, `spieler` = player).
 
 ## Data
 

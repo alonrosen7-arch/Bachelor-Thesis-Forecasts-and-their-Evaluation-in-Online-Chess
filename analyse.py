@@ -1,23 +1,23 @@
 """
-Schritt 2: Die eigentliche Analyse (beliebig oft ausfuehrbar, dauert nur kurz).
+Step 2: the actual analysis (can be run as often as needed, takes only a short time).
 
-Liest den Analysedatensatz aus Schritt 1 und erzeugt, getrennt fuer Bullet und Blitz:
-  0. Verteilung der Wertungen (um eine Untergrenze MIN_WERTUNG festzulegen)
-  1. Deskriptive Statistik
-  2. Brier-Score und CORP-Reliability-Diagramm mit Zerlegung (nach Niederlage vs. nach Sieg)
-  3. Einfache Mincer-Zarnowitz-Regression S = a + b E (Kalibrierung)
-  4. Regressionen: (1) naiv, (2) bereinigt mit der Wertung vor der vorigen Partie,
-     dazu die Haupttests H1 und H2 laut Testplan
-  5. Robustheit: mit niedrigen Wertungen, ohne Remis, ohne grosse Wertungsspruenge (neue Konten)
+Reads the analysis data set from step 1 and produces, separately for bullet and blitz:
+  0. Distribution of the ratings (to choose a lower limit MIN_WERTUNG)
+  1. Descriptive statistics
+  2. Brier score and CORP reliability diagram with decomposition (after a loss vs. after a win)
+  3. Simple Mincer-Zarnowitz regression S = a + b E (calibration)
+  4. Regressions: (1) naive, (2) adjusted with the rating before the previous game,
+     plus the main tests H1 and H2 according to the test plan
+  5. Robustness: with low ratings, without draws, without large rating changes (new accounts)
 
-Ergebnisse: Ausgabe im Terminal, Diagramme im Ordner "figures/<Monat>",
-LaTeX-Tabellen im Ordner "tables/<Monat>" (direkt in Overleaf hochladbar).
+Results: output in the terminal, diagrams in the folder "figures/<month>",
+LaTeX tables in the folder "tables/<month>".
 
-Starten:
-    python analyse.py                              # nimmt den neuesten Analysedatensatz
+Run:
+    python analyse.py                              # takes the newest analysis data set
     python analyse.py analysedaten_2025-03.parquet
 
-Pakete (einmalig):
+Packages (once):
     python -m pip install duckdb pandas scipy statsmodels matplotlib
 """
 
@@ -36,25 +36,25 @@ from scipy import stats
 from corp import corp_zerlegung, diagramm_rahmen, histogramm, zeichne_corp, zerlegung_text
 
 ORDNER = Path(__file__).resolve().parent
-# FIG und TAB werden in lade_daten() je Datensatz gesetzt, z. B. figures/2025-03 und tables/2025-03
+# FIG and TAB are set in lade_daten() for each data set, e.g. figures/2025-03 and tables/2025-03
 FIG = ORDNER / "figures"
 TAB = ORDNER / "tables"
 
-# Optional: zusaetzliche Spalte mit Spieler-Fixed-Effects (nur als Vergleich).
-# Achtung: Simulationen zeigen, dass Fixed Effects die Regression zur Mitte NICHT bereinigen.
+# Optional: additional column with player fixed effects (for comparison only).
+# Note: simulations show that fixed effects do NOT remove regression to the mean.
 MIT_FIXED_EFFECTS = False
 
-# Untergrenze fuer die Wertung (beide Spieler). None = keine Grenze.
-# Erst nach einem Blick auf Abschnitt 0 (Verteilung der Wertungen) festlegen, z. B. 1000.
+# Lower limit for the rating (both players). None = no limit.
+# Chosen after looking at section 0 (distribution of the ratings), e.g. 1000.
 MIN_WERTUNG = 1000
 
-# Robustheit "ohne neue Konten": nur Partien, vor denen sich die Wertung des Spielers um
-# hoechstens so viele Punkte geaendert hat (siehe robustheit()).
+# Robustness "without new accounts": only games before which the player's rating changed
+# by at most this many points (see robustheit()).
 MAX_AENDERUNG = 15
 
 
 def als_latex(tab, datei, caption, label, index=True):
-    """Schreibt eine Tabelle als LaTeX (booktabs), ohne Zusatzpakete."""
+    """Writes a table as LaTeX (booktabs), without additional packages."""
     t = tab.reset_index() if index else tab
     def zelle(x):
         if isinstance(x, float):
@@ -87,7 +87,7 @@ def lade_daten():
     FIG.mkdir(parents=True, exist_ok=True)
     TAB.mkdir(parents=True, exist_ok=True)
     df = duckdb.sql(f"SELECT * FROM read_parquet('{pfad.as_posix()}')").df()
-    df["u"] = df["s"] - df["e"]  # Ueberraschung: Ergebnis minus Prognose
+    df["u"] = df["s"] - df["e"]  # surprise: result minus forecast
     df["vorige"] = np.select(
         [df["niederlage_vorher"] == 1, df["remis_vorher"] == 1], ["Niederlage", "Remis"], "Sieg"
     )
@@ -95,7 +95,7 @@ def lade_daten():
 
 
 # ---------------------------------------------------------------------------
-# 1. Deskriptive Statistik
+# 1. Descriptive statistics
 # ---------------------------------------------------------------------------
 def deskriptiv(df):
     print("\n=== 1. Deskriptive Statistik ===")
@@ -114,14 +114,14 @@ def deskriptiv(df):
 
 
 # ---------------------------------------------------------------------------
-# 2. Brier-Score und Reliability Diagram
+# 2. Brier score and reliability diagram
 # ---------------------------------------------------------------------------
 def brier_und_reliability(df):
     print("\n=== 2. Brier-Score und CORP-Reliability-Diagramme (kleiner Brier = besser) ===")
     print("Prognose alt = aktuelle Wertung, Prognose neu = Wertung vor der vorigen Partie")
     zeilen = []
     for tempo, d in df.groupby("tempo"):
-        d = d.dropna(subset=["e_vorher_wertung"])  # beide Prognosen auf denselben Partien vergleichen
+        d = d.dropna(subset=["e_vorher_wertung"])  # compare both forecasts on the same games
         for gruppe in ["alle", "Niederlage", "Sieg"]:
             dd = d if gruppe == "alle" else d[d["vorige"] == gruppe]
             alt = ((dd["s"] - dd["e"]) ** 2).mean()
@@ -133,9 +133,9 @@ def brier_und_reliability(df):
     als_latex(b.round(5), "brier.tex", "Brier scores of the current-rating forecast (old) "
               "and the pre-loss-rating forecast (new)", "tab:brier", index=False)
 
-    # CORP-Reliability-Diagramm (Dimitriadis, Gneiting und Jordan 2021): isotone Regression
-    # von S auf E statt fester Bins, je Tempo getrennt nach Niederlage / Sieg in der vorigen
-    # Partie. Details und Zerlegung des Brier-Scores: siehe corp.py.
+    # CORP reliability diagram (Dimitriadis, Gneiting and Jordan 2021): isotonic regression
+    # of S on E instead of fixed bins, per time control separately after a loss / a win in
+    # the previous game. Details and decomposition of the Brier score: see corp.py.
     print("\n=== 2a. CORP-Zerlegung des Brier-Scores (BS = MCB - DSC + UNC) ===")
     for tempo, d in df.groupby("tempo"):
         fig, ax = plt.subplots(figsize=(5, 5))
@@ -159,8 +159,8 @@ def brier_und_reliability(df):
             fig.savefig(FIG / f"corp_{tempo.lower()}.{endung}")
         plt.close(fig)
 
-    # Vergleich nach einer Niederlage: aktuelle Prognose vs. Prognose mit der Wertung vor der
-    # Niederlage, ebenfalls als CORP-Diagramm
+    # Comparison after a loss: current forecast vs. forecast with the rating before the
+    # loss, also as a CORP diagram
     for tempo, d in df.groupby("tempo"):
         dd = d[(d["vorige"] == "Niederlage")].dropna(subset=["e_vorher_wertung"])
         fig, ax = plt.subplots(figsize=(5, 5))
@@ -182,12 +182,12 @@ def brier_und_reliability(df):
 
 
 def brier_test(df):
-    """Ist der Unterschied der Brier-Scores (Pre-Loss minus aktuell) signifikant?
+    """Is the difference of the Brier scores (pre-loss minus current) significant?
 
-    Je Partie: d = (S - E_vorher)^2 - (S - E)^2. Der Mittelwert von d ist die Differenz
-    der Brier-Scores. Getestet wird mean(d) = 0 durch eine Regression von d auf eine
-    Konstante, Standardfehler nach Spieler geclustert (wie in den Regressionen).
-    d > 0 heisst: die aktuelle Wertung prognostiziert besser.
+    Per game: d = (S - E_pre)^2 - (S - E)^2. The mean of d is the difference of the
+    Brier scores. The test of mean(d) = 0 is a regression of d on a constant, with
+    standard errors clustered by player (as in the regressions).
+    d > 0 means: the current rating gives the better forecast.
     """
     print("\n=== 2b. Test: Brier(Pre-Loss) - Brier(aktuell) = 0 ===")
     zeilen = []
@@ -206,19 +206,19 @@ def brier_test(df):
     return t
 
 
-# (Die frueheren t-Tests wurden am 13.11.2026 entfernt: die Regressionen unten beantworten
-#  dieselbe Frage mit Kontrollvariablen und geclusterten Standardfehlern.)
+# (The earlier t-tests were removed on 13 Nov 2026: the regressions below answer the
+#  same question with control variables and clustered standard errors.)
 
 
 # ---------------------------------------------------------------------------
-# 3. Kalibrierung: einfache Mincer-Zarnowitz-Regression S = a + b E
+# 3. Calibration: simple Mincer-Zarnowitz regression S = a + b E
 # ---------------------------------------------------------------------------
 def mincer_zarnowitz(df):
-    """Klassischer Kalibrierungstest: Regression des Ergebnisses NUR auf die Prognose.
-    Kalibriert heisst a = 0 und b = 1. Standardfehler nach Spieler geclustert."""
+    """Classical calibration test: regression of the result on the forecast ONLY.
+    Calibrated means a = 0 and b = 1. Standard errors clustered by player."""
     print("\n=== 3. Einfache Mincer-Zarnowitz-Regression S = a + b E (Kalibrierung) ===")
     for tempo, d in df.groupby("tempo"):
-        d = d.dropna(subset=["e_vorher_wertung"])  # dieselben Partien wie in den Regressionen
+        d = d.dropna(subset=["e_vorher_wertung"])  # the same games as in the regressions
         m = ols_cluster(d["s"], sm.add_constant(d[["e"]]), pd.factorize(d["spieler"])[0])
         f = m.f_test("const = 0, e = 1")
         print(f"{tempo:6s} a = {m.params['const']:.4f} (SE {m.bse['const']:.4f}), "
@@ -227,7 +227,7 @@ def mincer_zarnowitz(df):
 
 
 # ---------------------------------------------------------------------------
-# 4. Regressionen
+# 4. Regressions
 # ---------------------------------------------------------------------------
 X_VARS = ["e", "niederlage_vorher", "remis_vorher", "gegner_niederlage_vorher", "weiss"]
 LABELS = {"const": "Constant", "e": "Expected score $E$", "e_vorher_wertung": "Expected score (pre-loss rating)",
@@ -242,25 +242,25 @@ def ols_cluster(y, X, gruppen):
 def regressionen(df):
     print("\n=== 4. Regressionen (Standardfehler nach Spieler geclustert) ===")
     for tempo, d in df.groupby("tempo"):
-        # beide Modelle auf denselben Partien schaetzen (nur Partien mit bekannter Wertungsaenderung)
+        # estimate both models on the same games (only games with a known rating change)
         d = d.dropna(subset=["e_vorher_wertung"]).copy()
         gruppen = pd.factorize(d["spieler"])[0]
         modelle = {}
 
-        # (1) naiv: erweiterte Mincer-Zarnowitz-Regression mit der aktuellen Wertung
+        # (1) naive: extended Mincer-Zarnowitz regression with the current rating
         X1 = sm.add_constant(d[X_VARS])
         m1 = ols_cluster(d["s"], X1, gruppen)
         modelle["(1) Naive"] = m1
         mz = m1.f_test("const = 0, e = 1")
 
-        # (2) bereinigt: Prognose mit der Wertung VOR der vorigen Partie.
-        #     Damit steckt die Wertungsaenderung durch die vorige Partie (Pech oder Glueck)
-        #     nicht in der Prognose -> Regression zur Mitte herausgerechnet.
+        # (2) adjusted: forecast with the rating BEFORE the previous game.
+        #     The rating change caused by the previous game (bad or good luck) is then
+        #     not part of the forecast -> regression to the mean is taken out.
         X2 = sm.add_constant(d[["e_vorher_wertung"] + X_VARS[1:]])
         m2 = ols_cluster(d["s"], X2, gruppen)
         modelle["(2) Pre-loss rating"] = m2
 
-        # (3) optional: Spieler-Fixed-Effects (Within-Transformation), nur zum Vergleich
+        # (3) optional: player fixed effects (within transformation), for comparison only
         if MIT_FIXED_EFFECTS:
             cols = ["s"] + X_VARS
             dm = d[cols] - d.groupby("spieler")[cols].transform("mean")
@@ -273,26 +273,27 @@ def regressionen(df):
             print(f"{name:22s} Koeffizient 'Niederlage vorher' = {c:+.4f} (SE {se:.4f}, p = {m.pvalues['niederlage_vorher']:.4f})")
         print(f"Mincer-Zarnowitz-Test a=0, b=1 in (1): F = {float(mz.fvalue):.2f}, p = {float(mz.pvalue):.4f}")
 
-        # Haupttests laut Testplan (TESTPLAN_2025-04.md), beide in Modell (1), Niveau je 0.025:
-        #   H1: c = c2 = 0 (vorige Niederlage UND voriges Remis haben keinen Einfluss), F-Test
-        #   H2: c >= 0 gegen c < 0, einseitiger Test auf den Koeffizienten der Niederlage.
-        #       c vergleicht Partien nach einer Niederlage mit Partien nach einem SIEG
-        #       (Referenzgruppe) bei gleicher Prognose, nicht mit der Prognose selbst.
+        # Main tests according to the test plan (TESTPLAN_2025-04.md), both in model (1),
+        # each at level 0.025:
+        #   H1: c = c2 = 0 (previous loss AND previous draw have no influence), F-test
+        #   H2: c >= 0 against c < 0, one-sided test of the coefficient of the loss.
+        #       c compares games after a loss with games after a WIN (reference group)
+        #       at the same forecast, not with the forecast itself.
         h1 = m1.f_test("niederlage_vorher = 0, remis_vorher = 0")
         t_c = m1.tvalues["niederlage_vorher"]
-        # einseitig: kleine Werte von c sprechen gegen H0; Normalverteilung wie bei den
-        # geclusterten p-Werten von statsmodels
+        # one-sided: small values of c speak against H0; normal distribution as for the
+        # clustered p-values of statsmodels
         p_h2 = stats.norm.cdf(t_c)
         print(f"HAUPTTEST H1 (c = c2 = 0):  F = {float(h1.fvalue):.2f}, p = {float(h1.pvalue):.4g}"
               f"  -> {'abgelehnt' if float(h1.pvalue) < 0.025 else 'nicht abgelehnt'} (Niveau 0.025)")
         print(f"HAUPTTEST H2 (c < 0, einseitig): t = {t_c:.2f}, p = {p_h2:.4g}"
               f"  -> {'abgelehnt' if p_h2 < 0.025 else 'nicht abgelehnt'} (Niveau 0.025)")
 
-        # Effektgroesse in Wertungspunkten laut Testplan: mit der EMPIRISCHEN Steigung.
-        # Laut Elo-Formel bringt 1 Wertungspunkt bei gleich starken Spielern ln(10)/1600 Punkte.
-        # In den Daten ist der Zusammenhang flacher: Faktor b aus der einfachen
-        # Mincer-Zarnowitz-Regression S = a + b E (gleiche Partien). Also
-        #   Wertungspunkte = Koeffizient / (b * ln(10) / 1600).
+        # Effect size in rating points according to the test plan: with the EMPIRICAL slope.
+        # By the Elo formula, 1 rating point is worth ln(10)/1600 points of score between
+        # equally strong players. In the data the relationship is flatter: factor b from the
+        # simple Mincer-Zarnowitz regression S = a + b E (same games). Therefore
+        #   rating points = coefficient / (b * ln(10) / 1600).
         b = ols_cluster(d["s"], sm.add_constant(d[["e"]]), gruppen).params["e"]
         je_punkt = b * np.log(10) / 1600
         print(f"Effektgroesse (Niederlage gegenueber Sieg): Intervall [{m2.params['niederlage_vorher']:+.4f}, "
@@ -344,7 +345,7 @@ def schreibe_regressionstabelle(modelle, tempo, n_spieler):
 
 
 # ---------------------------------------------------------------------------
-# 0. Verteilung der Wertungen
+# 0. Distribution of the ratings
 # ---------------------------------------------------------------------------
 def wertungsverteilung(df):
     print("\n=== 0. Verteilung der Wertungen (Perzentile) ===")
@@ -366,14 +367,14 @@ def filtere_wertung(df):
 
 
 # ---------------------------------------------------------------------------
-# 5. Robustheit
+# 5. Robustness
 # ---------------------------------------------------------------------------
 def robustheit(df_alle, df_haupt):
     print("\n=== 5. Robustheit: Koeffizient 'Niederlage vorher' ===")
-    # Neue Konten: Ob ein Konto neu ist, steht nicht in den Daten. Man erkennt es aber an
-    # grossen Wertungsspruengen (etablierte Spieler: etwa 6 Punkte je Partie, neue Konten
-    # 50 und mehr). Die Wertungsaenderung der vorigen Partie wird aus den beiden Prognosen
-    # zurueckgerechnet: Wertung vor der vorigen Partie = r_geg + 400 * log10(E_v / (1 - E_v)).
+    # New accounts: the data do not say whether an account is new. It can be recognised by
+    # large rating changes (established players: about 6 points per game, new accounts 50
+    # and more). The rating change of the previous game is recovered from the two forecasts:
+    # rating before the previous game = r_geg + 400 * log10(E_v / (1 - E_v)).
     ev = df_haupt["e_vorher_wertung"].clip(1e-9, 1 - 1e-9)
     aenderung = df_haupt["r"] - (df_haupt["r_geg"] + 400 * np.log10(ev / (1 - ev)))
     varianten = {"Main sample": df_haupt,

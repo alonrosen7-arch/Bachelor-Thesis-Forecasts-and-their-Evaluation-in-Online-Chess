@@ -1,22 +1,22 @@
 """
-Zusatz: Wie gut waere die Prognose mit einer anderen Elo-Konstante?
+Addition: how good would the forecast be with a different Elo constant?
 
-Die Elo-Formel E = 1 / (1 + 10^(-d/c)) nutzt die Konstante c = 400.
-Dieses Skript
-  1. bestimmt die Konstante c, die den Brier-Score minimiert (je Tempo),
-  2. bestimmt c zum Vergleich per Maximum Likelihood (wie Ostasiewicz 2024),
-  3. prueft c ausserhalb der Stichprobe (c auf 1.-15.3. bestimmt, auf 16.-31.3. getestet),
-  4. zeichnet je Tempo ein CORP-Reliability-Diagramm: Prognose mit c = 400 vs. mit der
-     besten Konstante (gleiches Format wie die Diagramme aus analyse.py, siehe corp.py),
-  5. schreibt eine LaTeX-Tabelle.
+The Elo formula E = 1 / (1 + 10^(-d/c)) uses the constant c = 400.
+This script
+  1. finds the constant c that minimises the Brier score (per time control),
+  2. finds c by maximum likelihood for comparison (as in Ostasiewicz 2024),
+  3. checks c out of sample (c estimated on 1-15 March, tested on 16-31 March),
+  4. draws a CORP reliability diagram per time control: forecast with c = 400 vs. with the
+     best constant (same format as the diagrams from analyse.py, see corp.py),
+  5. writes a LaTeX table.
 
-Gleiche Stichprobe wie in analyse.py (beide Wertungen >= 1000, nur Partien mit
-bekannter Wertung vor der vorigen Partie).
+Same sample as in analyse.py (both ratings >= 1000, only games with a known rating
+before the previous game).
 
-Starten:
+Run:
     python konstante_abbildung.py analysedaten_2025-03.parquet
 
-Ergebnis: figures/konstante_blitz.pdf, figures/konstante_bullet.pdf, tables/konstante.tex
+Result: figures/konstante_blitz.pdf, figures/konstante_bullet.pdf, tables/konstante.tex
 """
 
 import sys
@@ -32,18 +32,18 @@ from scipy.optimize import minimize_scalar
 
 from corp import diagramm_rahmen, histogramm, zeichne_corp, zerlegung_text
 
-plt.rcParams["font.family"] = "DejaVu Sans"   # wie die uebrigen Abbildungen
+plt.rcParams["font.family"] = "DejaVu Sans"   # as in the other figures
 
 ORDNER = Path(__file__).resolve().parent
 FIG = ORDNER.parent / "figures"
 TAB = ORDNER.parent / "tables"
 MIN_WERTUNG = 1000
-GRENZEN = (300, 1000)                            # Suchbereich fuer die Konstante
-TEILUNG = pd.Timestamp("2025-03-16", tz="UTC")  # Beginn der Testhaelfte
+GRENZEN = (300, 1000)                            # search range for the constant
+TEILUNG = pd.Timestamp("2025-03-16", tz="UTC")  # start of the test half
 
 
 def prognose(d, c):
-    """Elo-Prognose fuer Wertungsdifferenz d und Konstante c."""
+    """Elo forecast for the rating difference d and the constant c."""
     return np.clip(1 / (1 + 10 ** (-d / c)), 1e-12, 1 - 1e-12)
 
 
@@ -52,7 +52,7 @@ def brier(d, s, c):
 
 
 def neg_loglik(d, s, c):
-    """Negative (Quasi-)Log-Likelihood je Partie; Remis zaehlen als s = 0.5."""
+    """Negative (quasi-)log-likelihood per game; draws count as s = 0.5."""
     e = prognose(d, c)
     return -np.mean(s * np.log(e) + (1 - s) * np.log(1 - e))
 
@@ -62,7 +62,7 @@ def minimiere(f):
 
 
 def mincer_zarnowitz(e, s):
-    """Achsenabschnitt und Steigung der Regression von S auf E."""
+    """Intercept and slope of the regression of S on E."""
     X = np.column_stack([np.ones_like(e), e])
     a, b = np.linalg.lstsq(X, s, rcond=None)[0]
     return a, b
@@ -85,7 +85,7 @@ def main():
         c_brier = minimiere(lambda c: brier(d, s, c))
         c_ml = minimiere(lambda c: neg_loglik(d, s, c))
 
-        # ausserhalb der Stichprobe: c nur auf der ersten Monatshaelfte bestimmen
+        # out of sample: estimate c on the first half of the month only
         erste = (g["zeit"] < TEILUNG).to_numpy()
         c_erste = minimiere(lambda c: brier(d[erste], s[erste], c))
 
@@ -98,7 +98,7 @@ def main():
             "a_400": a400, "b_400": b400, "a_best": abest, "b_best": bbest,
         })
 
-        # CORP-Reliability-Diagramm im Format von analyse.py (siehe corp.py)
+        # CORP reliability diagram in the format of analyse.py (see corp.py)
         c_rund = int(round(c_brier))
         fig, ax = plt.subplots(figsize=(5, 5))
         diagramm_rahmen(ax, f"Elo scale constant, {tempo}")
@@ -118,7 +118,7 @@ def main():
     print("\n=== Elo-Konstante ===")
     print(t.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
 
-    # LaTeX-Tabelle
+    # LaTeX table
     z = [r"\begin{table}[htbp]", r"  \centering", r"  \small",
          r"  \caption{Forecast with the standard Elo constant 400 and with a re-estimated constant}",
          r"  \label{tab:constant}", r"  \begin{tabular}{lrr}", r"    \toprule",
