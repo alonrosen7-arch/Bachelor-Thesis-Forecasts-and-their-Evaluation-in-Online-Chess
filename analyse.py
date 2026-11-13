@@ -271,7 +271,9 @@ def regressionen(df):
 
         # Haupttests laut Testplan (TESTPLAN_2025-04.md), beide in Modell (1), Niveau je 0.025:
         #   H1: c = c2 = 0 (vorige Niederlage UND voriges Remis haben keinen Einfluss), F-Test
-        #   H2: c >= 0 gegen c < 0, einseitiger Test auf den Koeffizienten der Niederlage
+        #   H2: c >= 0 gegen c < 0, einseitiger Test auf den Koeffizienten der Niederlage.
+        #       c vergleicht Partien nach einer Niederlage mit Partien nach einem SIEG
+        #       (Referenzgruppe) bei gleicher Prognose, nicht mit der Prognose selbst.
         h1 = m1.f_test("niederlage_vorher = 0, remis_vorher = 0")
         t_c = m1.tvalues["niederlage_vorher"]
         # einseitig: kleine Werte von c sprechen gegen H0; Normalverteilung wie bei den
@@ -281,6 +283,22 @@ def regressionen(df):
               f"  -> {'abgelehnt' if float(h1.pvalue) < 0.025 else 'nicht abgelehnt'} (Niveau 0.025)")
         print(f"HAUPTTEST H2 (c < 0, einseitig): t = {t_c:.2f}, p = {p_h2:.4g}"
               f"  -> {'abgelehnt' if p_h2 < 0.025 else 'nicht abgelehnt'} (Niveau 0.025)")
+
+        # Effektgroesse in Wertungspunkten laut Testplan: mit der EMPIRISCHEN Steigung.
+        # Laut Elo-Formel bringt 1 Wertungspunkt bei gleich starken Spielern ln(10)/1600 Punkte.
+        # In den Daten ist der Zusammenhang flacher: Faktor b aus der einfachen
+        # Mincer-Zarnowitz-Regression S = a + b E (gleiche Partien). Also
+        #   Wertungspunkte = Koeffizient / (b * ln(10) / 1600).
+        b = ols_cluster(d["s"], sm.add_constant(d[["e"]]), gruppen).params["e"]
+        je_punkt = b * np.log(10) / 1600
+        print(f"Effektgroesse (Niederlage gegenueber Sieg): Intervall [{m2.params['niederlage_vorher']:+.4f}, "
+              f"{m1.params['niederlage_vorher']:+.4f}] = [{m2.params['niederlage_vorher'] / je_punkt:+.1f}, "
+              f"{m1.params['niederlage_vorher'] / je_punkt:+.1f}] Wertungspunkte "
+              f"(b = {b:.4f}, {je_punkt:.5f} Punkte je Wertungspunkt)")
+        for name, m in [("(1)", m1), ("(2)", m2)]:
+            lo, hi = m.conf_int().loc["niederlage_vorher"]
+            print(f"  95-%-Konfidenzintervall {name}: [{lo:+.4f}, {hi:+.4f}] = "
+                  f"[{lo / je_punkt:+.1f}, {hi / je_punkt:+.1f}] Wertungspunkte")
 
         schreibe_regressionstabelle(modelle, tempo, d["spieler"].nunique())
 

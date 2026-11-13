@@ -17,6 +17,7 @@ Starten (im Ordner Bachelorarbeit, vorher Token setzen: $env:HF_TOKEN = "hf_..."
     python daten_vorbereiten.py 2025 3            # ganzer Maerz 2025, mind. 50 Partien
     python daten_vorbereiten.py 2025 3 50 10      # ... mind. 50 Partien, 10 % der Spieler
     python daten_vorbereiten.py 2025 3 --nur-bauen  # nur Datensatz neu bauen (Teile schon geladen)
+    python daten_vorbereiten.py 2025 4 50 10 10   # April 2025: andere 10 % der Spieler (Gruppen 10-19)
 """
 
 import os
@@ -33,6 +34,11 @@ YEAR = int(ARGS[0]) if len(ARGS) > 0 else 2025
 MONTH = int(ARGS[1]) if len(ARGS) > 1 else 3
 MIN_GAMES = int(ARGS[2]) if len(ARGS) > 2 else 50
 STICHPROBE_PROZENT = int(ARGS[3]) if len(ARGS) > 3 else 10
+# Die Spieler werden per Hash in 100 Gruppen (0-99) eingeteilt. Die Stichprobe sind die
+# Gruppen STICHPROBE_START bis STICHPROBE_START + STICHPROBE_PROZENT - 1.
+# Maerz 2025 (Exploration): Start 0, also Gruppen 0-9.
+# April 2025 (Bestaetigung): Start 10, also Gruppen 10-19 -> ANDERE Spieler als im Maerz.
+STICHPROBE_START = int(ARGS[4]) if len(ARGS) > 4 else 0
 MAX_PAUSE_MIN = 30  # vorige Partie zaehlt nur, wenn sie hoechstens 30 Minuten her ist
 
 REPO = "Lichess/standard-chess-games"
@@ -174,7 +180,8 @@ def baue_datensatz(dateien):
           -- jede Partie nur einmal: per Zufall (reproduzierbar) Weiss oder Schwarz
           AND ((hash(a.partie) % 2 = 0) = (a.farbe = 'weiss'))
           -- Zufallsstichprobe der Spieler (reproduzierbar)
-          AND hash(a.spieler || 'stichprobe') % 100 < {STICHPROBE_PROZENT}
+          AND hash(a.spieler || 'stichprobe') % 100 >= {STICHPROBE_START}
+          AND hash(a.spieler || 'stichprobe') % 100 < {STICHPROBE_START + STICHPROBE_PROZENT}
     """)
 
     con.sql(f"COPY auswertung TO '{pfad(OUT)}' (FORMAT parquet)")

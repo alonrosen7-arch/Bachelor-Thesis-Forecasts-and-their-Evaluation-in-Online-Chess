@@ -37,7 +37,7 @@ Run the scripts from this folder, in this order.
 | Step | Command | Produces | Thesis |
 |---|---|---|---|
 | 1 | `python daten_vorbereiten.py 2025 3` | `analysedaten_2025-03.parquet` (exploration sample, March 2025) | Ch. 3 |
-| 1b | `python daten_vorbereiten.py 2025 4` | `analysedaten_2025-04.parquet` (confirmation sample, April 2025) | Ch. 3, 5 |
+| 1b | `python daten_vorbereiten.py 2025 4 50 10 10` | `analysedaten_2025-04.parquet` (confirmation sample, April 2025) | Ch. 3, 5 |
 | 2 | `python analyse.py analysedaten_2025-03.parquet` | descriptive statistics, Brier scores, CORP diagrams, regressions, robustness (`figures/2025-03`, `tables/2025-03`) | Ch. 3, 5, App. C, D |
 | 2b | `python analyse.py analysedaten_2025-04.parquet` | the same for April (confirmatory tests) | Ch. 5 |
 | 3 | `python konstante_abbildung.py analysedaten_2025-03.parquet` | re-estimated Elo scale constant | App. B |
@@ -55,5 +55,9 @@ simulation) are fixed, so every number in the thesis can be reproduced exactly.
 ## Exploration and confirmation
 
 All specifications were developed on March 2025. The hypothesis tests on April 2025 follow
-a test plan that was fixed before the April data were downloaded (see the thesis,
+a test plan that was fixed before any April result was computed (see the thesis,
 Section 3.3).
+
+The two samples contain different players. Every user name is assigned by a hash to one of
+100 groups. March uses groups 0-9 (the default), April groups 10-19 (the last argument `10`
+in step 1b), so no player of the exploration sample is in the confirmation sample.
