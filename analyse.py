@@ -8,7 +8,7 @@ Liest den Analysedatensatz aus Schritt 1 und erzeugt, getrennt fuer Bullet und B
   3. Einfache Mincer-Zarnowitz-Regression S = a + b E (Kalibrierung)
   4. Regressionen: (1) naiv, (2) bereinigt mit der Wertung vor der vorigen Partie,
      dazu die Haupttests H1 und H2 laut Testplan
-  5. Robustheit: mit niedrigen Wertungen, ohne Remis
+  5. Robustheit: mit niedrigen Wertungen, ohne Remis, ohne grosse Wertungsspruenge (neue Konten)
 
 Ergebnisse: Ausgabe im Terminal, Diagramme im Ordner "figures/<Monat>",
 LaTeX-Tabellen im Ordner "tables/<Monat>" (direkt in Overleaf hochladbar).
@@ -47,6 +47,10 @@ MIT_FIXED_EFFECTS = False
 # Untergrenze fuer die Wertung (beide Spieler). None = keine Grenze.
 # Erst nach einem Blick auf Abschnitt 0 (Verteilung der Wertungen) festlegen, z. B. 1000.
 MIN_WERTUNG = 1000
+
+# Robustheit "ohne neue Konten": nur Partien, vor denen sich die Wertung des Spielers um
+# hoechstens so viele Punkte geaendert hat (siehe robustheit()).
+MAX_AENDERUNG = 15
 
 
 def als_latex(tab, datei, caption, label, index=True):
@@ -366,8 +370,15 @@ def filtere_wertung(df):
 # ---------------------------------------------------------------------------
 def robustheit(df_alle, df_haupt):
     print("\n=== 5. Robustheit: Koeffizient 'Niederlage vorher' ===")
+    # Neue Konten: Ob ein Konto neu ist, steht nicht in den Daten. Man erkennt es aber an
+    # grossen Wertungsspruengen (etablierte Spieler: etwa 6 Punkte je Partie, neue Konten
+    # 50 und mehr). Die Wertungsaenderung der vorigen Partie wird aus den beiden Prognosen
+    # zurueckgerechnet: Wertung vor der vorigen Partie = r_geg + 400 * log10(E_v / (1 - E_v)).
+    ev = df_haupt["e_vorher_wertung"].clip(1e-9, 1 - 1e-9)
+    aenderung = df_haupt["r"] - (df_haupt["r_geg"] + 400 * np.log10(ev / (1 - ev)))
     varianten = {"Main sample": df_haupt,
-                 "Without draws": df_haupt[df_haupt["s"] != 0.5]}
+                 "Without draws": df_haupt[df_haupt["s"] != 0.5],
+                 f"Rating change <= {MAX_AENDERUNG}": df_haupt[aenderung.abs() <= MAX_AENDERUNG]}
     if MIN_WERTUNG is not None:
         varianten["Incl. low ratings"] = df_alle
     zeilen = []
