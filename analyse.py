@@ -131,7 +131,7 @@ def brier_und_reliability(df):
     b = pd.DataFrame(zeilen)
     print(b.round(5).to_string(index=False))
     als_latex(b.round(5), "brier.tex", "Brier scores of the current-rating forecast (old) "
-              "and the pre-loss-rating forecast (new)", "tab:brier", index=False)
+              "and the lagged-rating forecast (new)", "tab:brier", index=False)
 
     # CORP reliability diagram (Dimitriadis, Gneiting and Jordan 2021): isotonic regression
     # of S on E instead of fixed bins, per time control separately after a loss / a win in
@@ -164,10 +164,10 @@ def brier_und_reliability(df):
     for tempo, d in df.groupby("tempo"):
         dd = d[(d["vorige"] == "Niederlage")].dropna(subset=["e_vorher_wertung"])
         fig, ax = plt.subplots(figsize=(5, 5))
-        diagramm_rahmen(ax, f"After a loss: current vs. pre-loss rating, {tempo}")
+        diagramm_rahmen(ax, f"After a loss: current vs. lagged rating, {tempo}")
         zerlegungen = []
         for spalte, farbe, label in [("e", "#c0392b", "current rating"),
-                                     ("e_vorher_wertung", "#1e8449", "pre-loss rating")]:
+                                     ("e_vorher_wertung", "#1e8449", "lagged rating")]:
             zerlegungen.append((label, zeichne_corp(ax, dd[spalte], dd["s"], farbe, label)))
         zerlegung_text(ax, zerlegungen)
         histogramm(ax, dd["e"])
@@ -182,14 +182,14 @@ def brier_und_reliability(df):
 
 
 def brier_test(df):
-    """Is the difference of the Brier scores (pre-loss minus current) significant?
+    """Is the difference of the Brier scores (lagged minus current) significant?
 
     Per game: d = (S - E_pre)^2 - (S - E)^2. The mean of d is the difference of the
     Brier scores. The test of mean(d) = 0 is a regression of d on a constant, with
     standard errors clustered by player (as in the regressions).
     d > 0 means: the current rating gives the better forecast.
     """
-    print("\n=== 2b. Test: Brier(Pre-Loss) - Brier(aktuell) = 0 ===")
+    print("\n=== 2b. Test: Brier(Lagged) - Brier(aktuell) = 0 ===")
     zeilen = []
     for tempo, d in df.groupby("tempo"):
         d = d.dropna(subset=["e_vorher_wertung"])
@@ -230,7 +230,7 @@ def mincer_zarnowitz(df):
 # 4. Regressions
 # ---------------------------------------------------------------------------
 X_VARS = ["e", "niederlage_vorher", "remis_vorher", "gegner_niederlage_vorher", "weiss"]
-LABELS = {"const": "Constant", "e": "Expected score $E$", "e_vorher_wertung": "Expected score (pre-loss rating)",
+LABELS = {"const": "Constant", "e": "Expected score $E$", "e_vorher_wertung": "Expected score (lagged rating)",
           "niederlage_vorher": "Loss in previous game", "remis_vorher": "Draw in previous game",
           "gegner_niederlage_vorher": "Opponent lost previous game", "weiss": "White"}
 
@@ -258,7 +258,7 @@ def regressionen(df):
         #     not part of the forecast -> regression to the mean is taken out.
         X2 = sm.add_constant(d[["e_vorher_wertung"] + X_VARS[1:]])
         m2 = ols_cluster(d["s"], X2, gruppen)
-        modelle["(2) Pre-loss rating"] = m2
+        modelle["(2) Lagged rating"] = m2
 
         # (3) optional: player fixed effects (within transformation), for comparison only
         if MIT_FIXED_EFFECTS:
@@ -391,7 +391,7 @@ def robustheit(df_alle, df_haupt):
             m2 = ols_cluster(d["s"], sm.add_constant(d[["e_vorher_wertung"] + X_VARS[1:]]), g)
             zeilen.append({"Sample": name, "Time control": tempo, "Games": len(d),
                            "(1) Naive": m1.params["niederlage_vorher"], "SE (1)": m1.bse["niederlage_vorher"],
-                           "(2) Pre-loss rating": m2.params["niederlage_vorher"],
+                           "(2) Lagged rating": m2.params["niederlage_vorher"],
                            "SE (2)": m2.bse["niederlage_vorher"]})
     t = pd.DataFrame(zeilen)
     print(t.round(4).to_string(index=False))

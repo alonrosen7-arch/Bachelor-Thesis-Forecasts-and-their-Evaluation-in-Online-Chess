@@ -121,7 +121,7 @@ def schaetze(d):
     cols = ["s", "niederlage_vorher", "e", "remis_vorher", "gegner_niederlage_vorher"]
     dm = d[cols] - d.groupby("spieler")[cols].transform("mean")
     fe, *_ = np.linalg.lstsq(dm[cols[1:]].to_numpy(), dm["s"].to_numpy(), rcond=None)
-    return {"(1) Naive": naiv, "(2) Pre-loss rating": vorher, "Player fixed effects": fe[0]}
+    return {"(1) Naive": naiv, "(2) Lagged rating": vorher, "Player fixed effects": fe[0]}
 
 
 def main():
