@@ -396,6 +396,7 @@ def regressionen(df):
             z(f"{k}-{nr}-loss-hi", hi)
             # rating points as POSITIVE numbers ("plays like a player rated X points lower")
             z(f"{k}-{nr}-points", -m.params["niederlage_vorher"] / je_punkt, "f1")
+            z(f"{k}-{nr}-points-r0", -m.params["niederlage_vorher"] / je_punkt, "f0")  # running text
             z(f"{k}-{nr}-points-lo", -hi / je_punkt, "f1")
             z(f"{k}-{nr}-points-hi", -lo / je_punkt, "f1")
         z(f"{k}-games", len(d), "int")
