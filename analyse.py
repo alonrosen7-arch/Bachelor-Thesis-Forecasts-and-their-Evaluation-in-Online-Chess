@@ -496,9 +496,11 @@ def rekalibriert(df):
 
     E_hat is the CORP curve (isotonic regression of S on the forecast, per time control),
     i.e. the forecast recalibrated with the same data. Then the "surprise" S - E_hat is
-        (a) nonparametric: compared after a loss and after a win (regression on the
+        (a) without controls: compared after a loss and after a win (regression on the
             Loss/Draw dummies only = difference in means),
-        (b) parametric: regressed on Loss, Draw, opponent's loss and colour.
+        (b) with controls: regressed on Loss, Draw, opponent's loss and colour.
+    "Nonparametric" refers to the recalibration (CORP curve instead of a + bE); the
+    parametric recalibration a + bE, estimated in ONE step, is the main regression (4.).
     Both with the current rating (naive) and with the lagged rating. As suggested by the
     supervisor (30 Nov 2026); in-sample recalibration, so statistically not clean, used
     as a robustness check only.
@@ -511,8 +513,8 @@ def rekalibriert(df):
         for name, spalte in [("Naive", "e"), ("Lagged rating", "e_vorher_wertung")]:
             _, _, _, e_hat = corp_kurve(d[spalte], d["s"])
             y = d["s"] - e_hat
-            for art, xs in [("(a) nonparametric", ["niederlage_vorher", "remis_vorher"]),
-                            ("(b) parametric", X_VARS[1:])]:
+            for art, xs in [("(a) without controls", ["niederlage_vorher", "remis_vorher"]),
+                            ("(b) with controls", X_VARS[1:])]:
                 m = ols_cluster(y, sm.add_constant(d[xs]), g)
                 zeilen.append({"Time control": tempo, "Forecast": name, "Version": art,
                                "Games": len(d),

@@ -6,7 +6,9 @@ Procedure:
      read from Hugging Face and stored as a small file in the folder "daten/spalten/YYYY-MM".
      If the download breaks off: just start again, finished parts are skipped.
   b) The analysis data set is built from all parts:
-     - rated bullet and blitz games only, without UltraBullet (own rating) and without BOTs
+     - normal rated bullet and blitz games only ('Rated Blitz game', 'Rated Bullet game'),
+       without UltraBullet (own rating) and without BOTs; players with any arena tournament
+       or Swiss game in the time control during the month are left out completely
      - active players: at least MIN_GAMES games in the month (per time control)
      - per game: result, forecast, ratings, result of the previous game etc.
      - random sample of the active players (STICHPROBE_PROZENT), so that the analysis
@@ -123,9 +125,13 @@ def baue_datensatz(dateien):
         SELECT Site AS partie, White, Black, Result, WhiteElo, BlackElo,
                WhiteRatingDiff, BlackRatingDiff,
                UTCDate + UTCTime AS zeit,
-               CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo
+               CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo,
+               -- normal rated game (no arena tournament, no Swiss); changed 30 Nov 2026
+               CASE WHEN Event IN ('Rated Blitz game', 'Rated Bullet game') THEN 1 ELSE 0 END AS normal
         FROM read_parquet([{liste}])
-        WHERE Event ILIKE 'Rated%'
+        -- tournament (arena) and Swiss games are read as well, but ONLY to find the players
+        -- who played them (they are removed below) and for the opponents' previous game
+        WHERE (Event ILIKE 'Rated%' OR Event ILIKE '%swiss%')
           -- UltraBullet has its OWN rating on Lichess and does not belong to bullet
           -- (the download filter '%Bullet%' also matches it; corrected on 13 Nov 2026)
           AND Event NOT ILIKE '%UltraBullet%'
@@ -139,13 +145,13 @@ def baue_datensatz(dateien):
         SELECT partie, tempo, zeit, 'weiss' AS farbe,
                White AS spieler, Black AS gegner, WhiteElo AS r, BlackElo AS r_geg,
                CASE Result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 ELSE 0.5 END AS s,
-               WhiteRatingDiff AS r_aenderung
+               WhiteRatingDiff AS r_aenderung, normal
         FROM games
         UNION ALL
         SELECT partie, tempo, zeit, 'schwarz',
                Black, White, BlackElo, WhiteElo,
                CASE Result WHEN '0-1' THEN 1.0 WHEN '1-0' THEN 0.0 ELSE 0.5 END,
-               BlackRatingDiff
+               BlackRatingDiff, normal
         FROM games
     """)
     con.sql("DROP TABLE games")
@@ -164,6 +170,7 @@ def baue_datensatz(dateien):
                LAG(zeit)        OVER w AS zeit_vorher,
                LAG(r_aenderung) OVER w AS r_aenderung_vorher,
                COUNT(*) OVER (PARTITION BY spieler, tempo) AS n_partien,
+               SUM(1 - normal) OVER (PARTITION BY spieler, tempo) AS n_turnier,
                AVG(s)   OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS punkte_serie,
                COUNT(s) OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS n_serie,
                MAX(pause) OVER (w ROWS BETWEEN {SERIE} PRECEDING AND CURRENT ROW) AS max_pause_serie,
@@ -197,6 +204,9 @@ def baue_datensatz(dateien):
         FROM seq a
         LEFT JOIN seq g ON g.partie = a.partie AND g.spieler = a.gegner
         WHERE a.n_partien >= {MIN_GAMES}
+          -- only players who played NO tournament or Swiss game in this time control in the
+          -- month: then all their games are normal rated games and the previous game is exact
+          AND a.n_turnier = 0
           AND a.s_vorher IS NOT NULL
           AND date_diff('minute', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN}
           -- every game only once: White or Black chosen at random (reproducibly)
