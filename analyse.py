@@ -9,6 +9,8 @@ Reads the analysis data set from step 1 and produces, separately for bullet and 
   4. Regressions: (1) naive, (2) adjusted with the rating before the previous game,
      plus the main tests H1 and H2 according to the test plan
   5. Robustness: with low ratings, without draws, without large rating changes (new accounts)
+  6. Support for the bounds condition: position of the player's average rating between
+     the current and the lagged rating
 
 Results: output in the terminal, diagrams in the folder "figures/<month>",
 LaTeX tables in the folder "tables/<month>".
@@ -399,6 +401,49 @@ def robustheit(df_alle, df_haupt):
               "tab:robust", index=False)
 
 
+# ---------------------------------------------------------------------------
+# 6. Support for the bounds condition with the average rating
+# ---------------------------------------------------------------------------
+def bedingung_mittelwertung(df):
+    """Checks the bounds condition 0 <= Delta* <= Delta on average.
+
+    The true strength is unknown. As a rough stand-in we use the player's AVERAGE rating
+    over all their games in the month (per time control): a single lucky or unlucky game
+    hardly moves it. For games after a loss (and, mirrored, after a win) we compare
+        Delta   = mean(lagged rating - current rating)   (rating change of the previous game)
+        Abstand = mean(average rating - current rating)
+    and report the position  Lage = Abstand / Delta.
+    Lage = 0: average rating equals the current rating (naive forecast correct),
+    Lage = 1: average rating equals the lagged rating (lagged forecast correct),
+    between 0 and 1: the average rating lies between the two ratings, as the condition requires.
+    Only a support, not a proof: the average also contains later games and any trend
+    in the player's strength during the month.
+    """
+    print("\n=== 6. Bedingung der Schranken: Lage der mittleren Wertung ===")
+    d = df.copy()
+    d["r_mittel"] = d.groupby(["spieler", "tempo"])["r"].transform("mean")
+    d = d.dropna(subset=["e_vorher_wertung"])
+    ev = d["e_vorher_wertung"].clip(1e-9, 1 - 1e-9)
+    d["r_lag"] = d["r_geg"] + 400 * np.log10(ev / (1 - ev))  # rating before the previous game
+    zeilen = []
+    for tempo, dt in d.groupby("tempo"):
+        for vorige in ["Niederlage", "Sieg"]:
+            x = dt[dt["vorige"] == vorige]
+            delta = (x["r_lag"] - x["r"]).mean()
+            abstand = (x["r_mittel"] - x["r"]).mean()
+            zeilen.append({"Time control": tempo,
+                           "Previous game": "Loss" if vorige == "Niederlage" else "Win",
+                           "Games": len(x),
+                           "Lagged minus current": delta,
+                           "Average minus current": abstand,
+                           "Position": abstand / delta})
+    t = pd.DataFrame(zeilen)
+    print(t.round(2).to_string(index=False))
+    als_latex(t.round(2), "bedingung_mittelwertung.tex",
+              "Position of the average rating between the current and the lagged rating",
+              "tab:avg-rating", index=False)
+
+
 if __name__ == "__main__":
     df_alle = lade_daten()
     hat_wertungen = "r" in df_alle.columns
@@ -413,4 +458,6 @@ if __name__ == "__main__":
     mincer_zarnowitz(df)
     regressionen(df)
     robustheit(df_alle, df)
+    if hat_wertungen:
+        bedingung_mittelwertung(df)
     print(f"\nFertig. Diagramme in 'figures/{FIG.name}', LaTeX-Tabellen in 'tables/{TAB.name}'.")
