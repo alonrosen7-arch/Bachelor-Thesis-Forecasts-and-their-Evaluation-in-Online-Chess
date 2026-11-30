@@ -11,6 +11,8 @@ Reads the analysis data set from step 1 and produces, separately for bullet and 
   5. Robustness: with low ratings, without draws, without large rating changes (new accounts)
   6. Support for the bounds condition: position of the player's average rating between
      the current and the lagged rating
+  7. Multi-game tilt (exploratory): mean score in the games before the previous game
+  8. Robustness: recalibrated forecast S - E_hat (CORP curve)
 
 Results: output in the terminal, diagrams in the folder "figures/<month>",
 LaTeX tables in the folder "tables/<month>".
@@ -35,7 +37,7 @@ import pandas as pd
 import statsmodels.api as sm
 from scipy import stats
 
-from corp import corp_zerlegung, diagramm_rahmen, histogramm, zeichne_corp, zerlegung_text
+from corp import corp_kurve, corp_zerlegung, diagramm_rahmen, histogramm, zeichne_corp, zerlegung_text
 
 ORDNER = Path(__file__).resolve().parent
 # FIG and TAB are set in lade_daten() for each data set, e.g. figures/2025-03 and tables/2025-03
@@ -444,6 +446,85 @@ def bedingung_mittelwertung(df):
               "tab:avg-rating", index=False)
 
 
+# ---------------------------------------------------------------------------
+# 7. Multi-game tilt (exploratory)
+# ---------------------------------------------------------------------------
+def mehrere_partien(df):
+    """Does the shortfall build up over several games? (exploratory, not part of H1/H2)
+
+    Only games whose previous SERIE+1 games (see daten_vorbereiten.py) lie in one session.
+    Added regressor: punkte_serie = mean score in games t-2 ... t-(SERIE+1), i.e. the games
+    BEFORE the previous game. The previous game itself stays in as Loss/Draw dummies.
+    Coefficient g of punkte_serie:
+        g > 0: a bad run before the previous game lowers the score further (tilt builds up),
+        g = 0: only the previous game matters.
+    Two versions, as for the main regressions:
+        (1) naive: current rating. Regression to the mean pushes g DOWN (an unlucky run
+            leaves the rating too low, so the player then scores above the forecast).
+        (2) lagged: rating before the whole sequence (before game t-(SERIE+1)); removes the
+            rating changes of all these games and pushes g UP if the rating reacts too strongly.
+    """
+    if "punkte_serie" not in df.columns:
+        print("\nHinweis: Datensatz ohne Spalten fuer mehrere Partien (daten_vorbereiten.py neu laufen lassen).")
+        return
+    print("\n=== 7. Mehrere Partien (explorativ): Punkte in den Partien vor der vorigen ===")
+    zeilen = []
+    for tempo, d in df.groupby("tempo"):
+        d = d[d["serie_ok"] == 1].dropna(subset=["e_vorher_wertung", "e_vor_serie", "punkte_serie"])
+        g = pd.factorize(d["spieler"])[0]
+        andere = ["niederlage_vorher", "remis_vorher", "punkte_serie", "gegner_niederlage_vorher", "weiss"]
+        m1 = ols_cluster(d["s"], sm.add_constant(d[["e"] + andere]), g)
+        m2 = ols_cluster(d["s"], sm.add_constant(d[["e_vor_serie"] + andere]), g)
+        for name, m in [("(1) Naive", m1), ("(2) Rating before sequence", m2)]:
+            zeilen.append({"Time control": tempo, "Model": name, "Games": len(d),
+                           "Loss (previous)": m.params["niederlage_vorher"],
+                           "SE loss": m.bse["niederlage_vorher"],
+                           "Score earlier games": m.params["punkte_serie"],
+                           "SE score": m.bse["punkte_serie"]})
+    t = pd.DataFrame(zeilen)
+    print(t.round(4).to_string(index=False))
+    als_latex(t.round(4), "mehrere_partien.tex",
+              "Multi-game tilt (exploratory): coefficients of a previous loss and of the mean "
+              "score in the games before the previous game", "tab:multi-game", index=False)
+
+
+# ---------------------------------------------------------------------------
+# 8. Robustness: recalibrated forecast S - E_hat
+# ---------------------------------------------------------------------------
+def rekalibriert(df):
+    """Effect of a previous loss after removing the miscalibration of the forecast.
+
+    E_hat is the CORP curve (isotonic regression of S on the forecast, per time control),
+    i.e. the forecast recalibrated with the same data. Then the "surprise" S - E_hat is
+        (a) nonparametric: compared after a loss and after a win (regression on the
+            Loss/Draw dummies only = difference in means),
+        (b) parametric: regressed on Loss, Draw, opponent's loss and colour.
+    Both with the current rating (naive) and with the lagged rating. As suggested by the
+    supervisor (30 Nov 2026); in-sample recalibration, so statistically not clean, used
+    as a robustness check only.
+    """
+    print("\n=== 8. Robustheit: rekalibrierte Prognose S - E_hat (CORP) ===")
+    zeilen = []
+    for tempo, d in df.groupby("tempo"):
+        d = d.dropna(subset=["e_vorher_wertung"]).copy()
+        g = pd.factorize(d["spieler"])[0]
+        for name, spalte in [("Naive", "e"), ("Lagged rating", "e_vorher_wertung")]:
+            _, _, _, e_hat = corp_kurve(d[spalte], d["s"])
+            y = d["s"] - e_hat
+            for art, xs in [("(a) nonparametric", ["niederlage_vorher", "remis_vorher"]),
+                            ("(b) parametric", X_VARS[1:])]:
+                m = ols_cluster(y, sm.add_constant(d[xs]), g)
+                zeilen.append({"Time control": tempo, "Forecast": name, "Version": art,
+                               "Games": len(d),
+                               "Loss (previous)": m.params["niederlage_vorher"],
+                               "SE": m.bse["niederlage_vorher"]})
+    t = pd.DataFrame(zeilen)
+    print(t.round(4).to_string(index=False))
+    als_latex(t.round(4), "rekalibriert.tex",
+              "Robustness: effect of a previous loss on the recalibrated surprise $S - \\hat E$",
+              "tab:recalibrated", index=False)
+
+
 if __name__ == "__main__":
     df_alle = lade_daten()
     hat_wertungen = "r" in df_alle.columns
@@ -460,4 +541,6 @@ if __name__ == "__main__":
     robustheit(df_alle, df)
     if hat_wertungen:
         bedingung_mittelwertung(df)
+    mehrere_partien(df)
+    rekalibriert(df)
     print(f"\nFertig. Diagramme in 'figures/{FIG.name}', LaTeX-Tabellen in 'tables/{TAB.name}'.")

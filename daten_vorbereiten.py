@@ -40,6 +40,9 @@ STICHPROBE_PROZENT = int(ARGS[3]) if len(ARGS) > 3 else 10
 # April 2025 (confirmation): start 10, i.e. groups 10-19 -> DIFFERENT players than in March.
 STICHPROBE_START = int(ARGS[4]) if len(ARGS) > 4 else 0
 MAX_PAUSE_MIN = 30  # the previous game only counts if it started at most 30 minutes earlier
+# Multi-game tilt (exploratory): number of games BEFORE the previous game that are averaged
+# (games t-2 ... t-(SERIE+1)); all games of the sequence must lie in one session.
+SERIE = 5
 
 REPO = "Lichess/standard-chess-games"
 ORDNER = Path(__file__).resolve().parent
@@ -147,16 +150,30 @@ def baue_datensatz(dateien):
     """)
     con.sql("DROP TABLE games")
 
-    # Previous game of every player and number of games in the month (per time control)
-    con.sql("""
+    # Previous game of every player and number of games in the month (per time control).
+    # Added 30 Nov 2026 (multi-game tilt, exploratory): the games t-2 ... t-(SERIE+1) before
+    # the current game t. These columns are only ADDED; the existing columns are unchanged.
+    #   punkte_serie: mean score in games t-2 ... t-(SERIE+1)
+    #   n_serie:      number of these games that exist
+    #   max_pause_serie: longest pause (minutes) between consecutive games from t-(SERIE+1) to t
+    #   r_vor_serie:  own rating before game t-(SERIE+1), i.e. before the whole sequence
+    con.sql(f"""
         CREATE TABLE seq AS
         SELECT *,
                LAG(s)           OVER w AS s_vorher,
                LAG(zeit)        OVER w AS zeit_vorher,
                LAG(r_aenderung) OVER w AS r_aenderung_vorher,
-               COUNT(*) OVER (PARTITION BY spieler, tempo) AS n_partien
-        FROM lang
-        WINDOW w AS (PARTITION BY spieler, tempo ORDER BY zeit)
+               COUNT(*) OVER (PARTITION BY spieler, tempo) AS n_partien,
+               AVG(s)   OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS punkte_serie,
+               COUNT(s) OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS n_serie,
+               MAX(pause) OVER (w ROWS BETWEEN {SERIE} PRECEDING AND CURRENT ROW) AS max_pause_serie,
+               LAG(r, {SERIE + 1}) OVER w AS r_vor_serie
+        FROM (SELECT *,
+                     date_diff('minute', LAG(zeit) OVER (PARTITION BY spieler, tempo ORDER BY zeit, partie), zeit) AS pause
+              FROM lang)
+        -- 'partie' breaks ties: a player can have two games with the same start time;
+        -- without it the order (and so the previous game) could differ between runs
+        WINDOW w AS (PARTITION BY spieler, tempo ORDER BY zeit, partie)
     """)
     con.sql("DROP TABLE lang")
 
@@ -171,7 +188,12 @@ def baue_datensatz(dateien):
                CASE WHEN a.s_vorher = 0.5 THEN 1 ELSE 0 END AS remis_vorher,
                CASE WHEN g.s_vorher = 0   THEN 1 ELSE 0 END AS gegner_niederlage_vorher,
                date_diff('minute', a.zeit_vorher, a.zeit) AS pause_min,
-               CASE WHEN a.farbe = 'weiss' THEN 1 ELSE 0 END AS weiss
+               CASE WHEN a.farbe = 'weiss' THEN 1 ELSE 0 END AS weiss,
+               -- multi-game tilt (exploratory, added 30 Nov 2026)
+               a.punkte_serie,
+               CASE WHEN a.n_serie = {SERIE} AND a.max_pause_serie <= {MAX_PAUSE_MIN}
+                    THEN 1 ELSE 0 END AS serie_ok,
+               1.0 / (1 + power(10, -(a.r_vor_serie - a.r_geg) / 400.0)) AS e_vor_serie
         FROM seq a
         LEFT JOIN seq g ON g.partie = a.partie AND g.spieler = a.gegner
         WHERE a.n_partien >= {MIN_GAMES}
