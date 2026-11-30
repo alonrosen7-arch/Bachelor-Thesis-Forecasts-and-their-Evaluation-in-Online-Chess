@@ -462,14 +462,15 @@ def wertungsverteilung(df):
             z(f"rat-{tempo.lower()}-p{spalte.rstrip('%')}", w, "int")
 
 
-def filtere_wertung(df):
+def filtere_wertung(df, zahl=True):
     if MIN_WERTUNG is None:
         print("\nKeine Wertungs-Untergrenze gesetzt (MIN_WERTUNG = None).")
         return df
     d = df[(df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)]
     print(f"\nWertungs-Untergrenze {MIN_WERTUNG}: {len(df) - len(d):,} von {len(df):,} Partien entfernt "
           f"({(len(df) - len(d)) / len(df):.1%}).")
-    z("floor-share", 100 * (len(df) - len(d)) / len(df), "f1")  # in percent
+    if zahl:
+        z("floor-share", 100 * (len(df) - len(d)) / len(df), "f1")  # in percent
     return d
 
 
@@ -477,10 +478,10 @@ def filtere_wertung(df):
 # 5. Robustness
 # ---------------------------------------------------------------------------
 ROB_KURZ = {"Main sample": "main", "Without draws": "nodraws", "Rating change": "change",
-            "Incl. low ratings": "lowratings"}
+            "Incl. low ratings": "lowratings", "Incl. tournament players": "tournament"}
 
 
-def robustheit(df_alle, df_haupt):
+def robustheit(df_alle, df_haupt, df_turnier=None):
     print("\n=== 5. Robustheit: Koeffizient 'Niederlage vorher' ===")
     # New accounts: the data do not say whether an account is new. It can be recognised by
     # large rating changes (established players: about 6 points per game, new accounts 50
@@ -493,6 +494,10 @@ def robustheit(df_alle, df_haupt):
                  f"Rating change <= {MAX_AENDERUNG}": df_haupt[aenderung.abs() <= MAX_AENDERUNG]}
     if MIN_WERTUNG is not None:
         varianten["Incl. low ratings"] = df_alle
+    if df_turnier is not None:
+        # all rated games, also with players or opponents who played tournament or Swiss
+        # games in the month (the current game may be an arena game)
+        varianten["Incl. tournament players"] = df_turnier
     zeilen = []
     for name, dv in varianten.items():
         for tempo, d in dv.groupby("tempo"):
@@ -654,7 +659,15 @@ def rekalibriert(df):
 
 
 if __name__ == "__main__":
-    df_alle = lade_daten()
+    df_roh = lade_daten()
+    df_turnier = None
+    if "turnier_spieler" in df_roh.columns:
+        # main sample: only games between players without tournament or Swiss games
+        df_alle = df_roh[df_roh["turnier_spieler"] == 0]
+        print(f"\nOhne Turnierspieler: {len(df_alle):,} von {len(df_roh):,} Partien.")
+        df_turnier = filtere_wertung(df_roh, zahl=False)
+    else:
+        df_alle = df_roh
     hat_wertungen = "r" in df_alle.columns
     if hat_wertungen:
         wertungsverteilung(df_alle)
@@ -666,7 +679,7 @@ if __name__ == "__main__":
     brier_und_reliability(df)
     mincer_zarnowitz(df)
     regressionen(df)
-    robustheit(df_alle, df)
+    robustheit(df_alle, df, df_turnier)
     if hat_wertungen:
         bedingung_mittelwertung(df)
     mehrere_partien(df)

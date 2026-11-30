@@ -127,7 +127,9 @@ def baue_datensatz(dateien):
                UTCDate + UTCTime AS zeit,
                CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo,
                -- normal rated game (no arena tournament, no Swiss); changed 30 Nov 2026
-               CASE WHEN Event IN ('Rated Blitz game', 'Rated Bullet game') THEN 1 ELSE 0 END AS normal
+               CASE WHEN Event IN ('Rated Blitz game', 'Rated Bullet game') THEN 1 ELSE 0 END AS normal,
+               -- rated (normal or arena); Swiss events do not start with 'Rated'
+               CASE WHEN Event ILIKE 'Rated%' THEN 1 ELSE 0 END AS gewertet
         FROM read_parquet([{liste}])
         -- tournament (arena) and Swiss games are read as well, but ONLY to find the players
         -- who played them (they are removed below) and for the opponents' previous game
@@ -145,13 +147,13 @@ def baue_datensatz(dateien):
         SELECT partie, tempo, zeit, 'weiss' AS farbe,
                White AS spieler, Black AS gegner, WhiteElo AS r, BlackElo AS r_geg,
                CASE Result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 ELSE 0.5 END AS s,
-               WhiteRatingDiff AS r_aenderung, normal
+               WhiteRatingDiff AS r_aenderung, normal, gewertet
         FROM games
         UNION ALL
         SELECT partie, tempo, zeit, 'schwarz',
                Black, White, BlackElo, WhiteElo,
                CASE Result WHEN '0-1' THEN 1.0 WHEN '1-0' THEN 0.0 ELSE 0.5 END,
-               BlackRatingDiff, normal
+               BlackRatingDiff, normal, gewertet
         FROM games
     """)
     con.sql("DROP TABLE games")
@@ -200,15 +202,20 @@ def baue_datensatz(dateien):
                a.punkte_serie,
                CASE WHEN a.n_serie = {SERIE} AND a.max_pause_serie <= {MAX_PAUSE_MIN}
                     THEN 1 ELSE 0 END AS serie_ok,
-               1.0 / (1 + power(10, -(a.r_vor_serie - a.r_geg) / 400.0)) AS e_vor_serie
+               1.0 / (1 + power(10, -(a.r_vor_serie - a.r_geg) / 400.0)) AS e_vor_serie,
+               -- 1 if the player or the opponent played a tournament or Swiss game in this time
+               -- control during the month; analyse.py uses only games with 0 (main sample) and
+               -- all rated games for the robustness row (added 30 Nov 2026)
+               CASE WHEN a.n_turnier = 0 AND coalesce(g.n_turnier, 1) = 0 THEN 0 ELSE 1 END
+                    AS turnier_spieler
         FROM seq a
         LEFT JOIN seq g ON g.partie = a.partie AND g.spieler = a.gegner
         WHERE a.n_partien >= {MIN_GAMES}
-          -- only games between two players who played NO tournament or Swiss game in this
-          -- time control in the month (both players, decided 30 Nov 2026): then all their
-          -- games are normal rated games and the previous game is exact
-          AND a.n_turnier = 0
-          AND g.n_turnier = 0
+          -- the current game must be rated (normal or arena). The main sample keeps only
+          -- games between two players without any tournament or Swiss game in this time
+          -- control in the month (turnier_spieler = 0, decided 30 Nov 2026); this is done in
+          -- analyse.py so that the robustness check can include these players
+          AND a.gewertet = 1
           AND a.s_vorher IS NOT NULL
           AND date_diff('minute', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN}
           -- every game only once: White or Black chosen at random (reproducibly)
