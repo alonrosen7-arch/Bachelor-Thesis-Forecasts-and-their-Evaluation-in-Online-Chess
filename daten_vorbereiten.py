@@ -7,8 +7,8 @@ Procedure:
      If the download breaks off: just start again, finished parts are skipped.
   b) The analysis data set is built from all parts:
      - normal rated bullet and blitz games only ('Rated Blitz game', 'Rated Bullet game'),
-       without UltraBullet (own rating) and without BOTs; players with any arena tournament
-       or Swiss game in the time control during the month are left out completely
+       without UltraBullet (own rating) and without BOTs; only games between two players
+       who played no arena tournament or Swiss game in the time control during the month
      - active players: at least MIN_GAMES games in the month (per time control)
      - per game: result, forecast, ratings, result of the previous game etc.
      - random sample of the active players (STICHPROBE_PROZENT), so that the analysis
@@ -204,9 +204,11 @@ def baue_datensatz(dateien):
         FROM seq a
         LEFT JOIN seq g ON g.partie = a.partie AND g.spieler = a.gegner
         WHERE a.n_partien >= {MIN_GAMES}
-          -- only players who played NO tournament or Swiss game in this time control in the
-          -- month: then all their games are normal rated games and the previous game is exact
+          -- only games between two players who played NO tournament or Swiss game in this
+          -- time control in the month (both players, decided 30 Nov 2026): then all their
+          -- games are normal rated games and the previous game is exact
           AND a.n_turnier = 0
+          AND g.n_turnier = 0
           AND a.s_vorher IS NOT NULL
           AND date_diff('minute', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN}
           -- every game only once: White or Black chosen at random (reproducibly)

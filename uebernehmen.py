@@ -1,0 +1,48 @@
+"""
+Step 3: copy the results of one month into the thesis (added 30 Nov 2026).
+
+After  python analyse.py <data set>  has run, this script copies
+  tables/<month>/zahlen.tex      -> ../tables/zahlen_<month>.tex   (all numbers, see analyse.py)
+  figures/<month>/corp_*.pdf     -> ../figures/corp_*_<name>.pdf   (CORP reliability diagrams)
+where <name> is "maerz" for 2025-03 and "april" for 2025-04 (the file names the thesis uses).
+
+The thesis prints a number with  \\Z{<month>}{<name>}  (defined in main.tex); a number that
+is missing is shown as a red marker, so nothing is silently left over.
+
+Run:
+    python uebernehmen.py 2025-03
+    python uebernehmen.py 2025-04
+"""
+
+import shutil
+import sys
+from pathlib import Path
+
+ORDNER = Path(__file__).resolve().parent
+THESIS = ORDNER.parent
+NAMEN = {"2025-03": "maerz", "2025-04": "april"}
+ABBILDUNGEN = ["corp_blitz", "corp_bullet"]
+
+if len(sys.argv) != 2 or sys.argv[1] not in NAMEN:
+    sys.exit(f"Aufruf: python uebernehmen.py <Monat>, Monat einer von {list(NAMEN)}")
+monat = sys.argv[1]
+name = NAMEN[monat]
+
+quelle = ORDNER / "tables" / monat / "zahlen.tex"
+if not quelle.exists():
+    sys.exit(f"{quelle} fehlt. Bitte zuerst analyse.py fuer {monat} laufen lassen.")
+ziel = THESIS / "tables" / f"zahlen_{monat}.tex"
+shutil.copyfile(quelle, ziel)
+n = sum(1 for zeile in quelle.read_text(encoding="utf-8").splitlines() if zeile.startswith(r"\Zdef"))
+print(f"{n} Zahlen -> tables/{ziel.name}")
+
+for abb in ABBILDUNGEN:
+    q = ORDNER / "figures" / monat / f"{abb}.pdf"
+    if not q.exists():
+        print(f"WARNUNG: {q} fehlt")
+        continue
+    z = THESIS / "figures" / f"{abb}_{name}.pdf"
+    shutil.copyfile(q, z)
+    print(f"{q.name} -> figures/{z.name}")
+
+print("Fertig. Jetzt kompilieren und die roten Markierungen (fehlende Zahlen) pruefen.")
