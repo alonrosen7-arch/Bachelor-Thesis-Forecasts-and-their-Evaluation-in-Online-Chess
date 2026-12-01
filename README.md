@@ -32,6 +32,15 @@ Python 3.13 with the packages in `requirements.txt`:
 python -m pip install -r requirements.txt
 ```
 
+## Sample
+
+Only normal rated blitz and bullet games are used (Lichess events `Rated Blitz game` and
+`Rated Bullet game`; no arena or Swiss tournaments). A game is analysed only if neither
+the player nor the opponent played an arena or Swiss game in that time control during the
+month. `daten_vorbereiten.py` marks such players (column `turnier_spieler`), and
+`analyse.py` drops them from the main sample; the robustness row "Incl. tournament
+players" keeps them. Details are in Chapter 3 and Appendix E.2 of the thesis.
+
 ## Reproducing the results
 
 Run the scripts from this folder, in this order.
@@ -39,27 +48,35 @@ Run the scripts from this folder, in this order.
 | Step | Command | Produces | Thesis |
 |---|---|---|---|
 | 1 | `python daten_vorbereiten.py 2025 3` | `analysedaten_2025-03.parquet` (exploration sample, March 2025) | Ch. 3 |
-| 1b | `python daten_vorbereiten.py 2025 4 50 10 10` | `analysedaten_2025-04.parquet` (confirmation sample, April 2025) | Ch. 3, 5 |
-| 2 | `python analyse.py analysedaten_2025-03.parquet` | descriptive statistics, Brier scores, CORP diagrams, regressions, robustness (`figures/2025-03`, `tables/2025-03`) | Ch. 3, 5, App. C, D |
-| 2b | `python analyse.py analysedaten_2025-04.parquet` | the same for April (confirmatory tests) | Ch. 5 |
-| 3 | `python konstante_abbildung.py analysedaten_2025-03.parquet` | re-estimated Elo scale constant | App. B |
-| 4 | `python simulation.py` | Monte Carlo study (seed 2026) | App. A |
-| 5 | `python sessions_abbildung.py` | time between games and session lengths | App. D |
+| 1b | *confirmation month: added with the final run* | confirmation sample (different players, see below) | Ch. 3, 5 |
+| 2 | `python analyse.py analysedaten_2025-03.parquet` | descriptive statistics, Brier scores, CORP diagrams, regressions, robustness checks, all numbers as `tables/<month>/zahlen.tex` | Ch. 3, 5, App. C, D |
+| 2b | `python analyse.py <confirmation sample>` | the same for the confirmation month (confirmatory tests) | Ch. 5 |
+| 3 | `python uebernehmen.py 2025-03` (and the confirmation month) | copies `zahlen.tex` and the CORP diagrams into the thesis | all chapters |
+| 4 | `python konstante_abbildung.py analysedaten_2025-03.parquet` | re-estimated Elo scale constant | App. B |
+| 5 | `python sessions_abbildung.py` | time between games and session lengths | App. E.1 |
 
 `corp.py` is a helper module (CORP reliability diagrams and the CORP decomposition of the
-Brier score, Dimitriadis, Gneiting and Jordan 2021) used by steps 2 and 3; it is not run on
-its own.
+Brier score, Dimitriadis, Gneiting and Jordan 2021) used by steps 2 and 4; it is not run on
+its own. `farbe_check.py` is a check of the colour assignment during development.
+`simulation.py` (a Monte Carlo study) belonged to an earlier draft and is not used in the
+thesis.
+
+Besides the two tests fixed in advance, `analyse.py` reports: the position of the player's
+average rating in the month between the current and the lagged rating (section 6), an
+exploratory regression with the mean score in the five games before the previous game
+(section 7), and the regression of the recalibrated surprise S - E_hat (section 8).
 
 Step 1 downloads only the needed columns and can be restarted if it is interrupted;
-finished parts are skipped. All random choices (side per game, 10 % player sample,
-simulation) are fixed, so every number in the thesis can be reproduced exactly.
+finished parts are skipped. All random choices (side per game, 10 % player sample) are
+fixed, so every number in the thesis can be reproduced exactly.
 
 ## Exploration and confirmation
 
-All specifications were developed on March 2025. The hypothesis tests on April 2025 follow
-a test plan that was fixed before any April result was computed (see the thesis,
+All specifications were developed on March 2025. The hypothesis tests are run once on a
+confirmation month that is analysed only after the specification is fixed (see the thesis,
 Section 3.3).
 
 The two samples contain different players. Every user name is assigned by a hash to one of
-100 groups. March uses groups 0-9 (the default), April groups 10-19 (the last argument `10`
-in step 1b), so no player of the exploration sample is in the confirmation sample.
+100 groups. March uses groups 0-9 (the default); the confirmation sample uses other groups
+(the last argument of `daten_vorbereiten.py`), so no player of the exploration sample is in
+the confirmation sample.
