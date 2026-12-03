@@ -167,6 +167,9 @@ def deskriptiv(df):
         z(f"{k}-mean-s-r3", r["Ergebnis_Mittel"], "f3")
         z(f"{k}-draws-pct", 100 * r["Anteil_Remis"], "f1")
         z(f"{k}-after-loss-pct", 100 * r["Anteil_nach_Niederlage"], "f0")
+    # share of games at the edges of the reliability diagram (forecast below 0.2 or above 0.8)
+    for tempo, d in df.groupby("tempo"):
+        z(f"desc-{tempo.lower()}-edge-pct", 100 * ((d["e"] < 0.2) | (d["e"] > 0.8)).mean(), "f1")
     return t
 
 
@@ -191,7 +194,10 @@ def brier_und_reliability(df):
             z(f"{k}-lag", neu)
             if gruppe == "alle":
                 # Brier score of the constant forecast 0.5: 0.25 * (1 - share of draws)
-                z(f"brier-{tempo.lower()}-const", 0.25 * (1 - (dd["s"] == 0.5).mean()))
+                konst = 0.25 * (1 - (dd["s"] == 0.5).mean())
+                z(f"brier-{tempo.lower()}-const", konst)
+                # improvement of the current-rating forecast over 0.5, in per cent
+                z(f"brier-{tempo.lower()}-gain-pct", 100 * (konst - alt) / konst, "f1")
     b = pd.DataFrame(zeilen)
     print(b.round(5).to_string(index=False))
     als_latex(b.round(5), "brier.tex", "Brier scores of the current-rating forecast (old) "
