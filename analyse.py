@@ -130,6 +130,20 @@ def lade_daten():
     FIG.mkdir(parents=True, exist_ok=True)
     TAB.mkdir(parents=True, exist_ok=True)
     df = duckdb.sql(f"SELECT * FROM read_parquet('{pfad.as_posix()}')").df()
+    if "vorige_beendet" in df.columns:
+        # previous game must have ended before the current game started (added 3 Dec 2026);
+        # share reported for the main sample (no tournament players, both ratings >= floor)
+        haupt = (df["turnier_spieler"] == 0) & (df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)
+        for tempo, d in df[haupt].groupby("tempo"):
+            anteil = 100 * (1 - d["vorige_beendet"].mean())
+            z(f"desc-{tempo.lower()}-unfinished-pct", anteil, "f1")
+            print(f"{tempo}: vorige Partie beim Start nicht beendet (Wertung passt nicht): "
+                  f"{anteil:.2f} % der Partien der Hauptstichprobe, entfernt.")
+        # games that cannot be checked (rating change unknown, NaN) stay; they are dropped later
+        # wherever the lagged-rating forecast is needed (as before)
+        df = df[df["vorige_beendet"] != 0].copy()
+    else:
+        print("Hinweis: Spalte 'vorige_beendet' fehlt (alter Datensatz); keine Pruefung der Reihenfolge.")
     df["u"] = df["s"] - df["e"]  # surprise: result minus forecast
     df["vorige"] = np.select(
         [df["niederlage_vorher"] == 1, df["remis_vorher"] == 1], ["Niederlage", "Remis"], "Sieg"

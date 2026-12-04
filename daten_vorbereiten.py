@@ -171,6 +171,7 @@ def baue_datensatz(dateien):
                LAG(s)           OVER w AS s_vorher,
                LAG(zeit)        OVER w AS zeit_vorher,
                LAG(r_aenderung) OVER w AS r_aenderung_vorher,
+               LAG(r)           OVER w AS r_vorher,
                COUNT(*) OVER (PARTITION BY spieler, tempo) AS n_partien,
                SUM(1 - normal) OVER (PARTITION BY spieler, tempo) AS n_turnier,
                AVG(s)   OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS punkte_serie,
@@ -203,6 +204,14 @@ def baue_datensatz(dateien):
                CASE WHEN a.n_serie = {SERIE} AND a.max_pause_serie <= {MAX_PAUSE_MIN}
                     THEN 1 ELSE 0 END AS serie_ok,
                1.0 / (1 + power(10, -(a.r_vor_serie - a.r_geg) / 400.0)) AS e_vor_serie,
+               -- 1 if the previous game had already ended when the current game started
+               -- (added 3 Dec 2026): Lichess updates the rating only after a game has ended, so
+               -- the current rating must equal the rating before the previous game plus its
+               -- rating change. If not (e.g. overlapping games), the previous result may not
+               -- have been known at the start; analyse.py drops these games.
+               -- NULL if the rating change of the previous game is unknown (cannot be checked)
+               CASE WHEN a.r_aenderung_vorher IS NULL OR a.r_vorher IS NULL THEN NULL
+                    WHEN a.r = a.r_vorher + a.r_aenderung_vorher THEN 1 ELSE 0 END AS vorige_beendet,
                -- 1 if the player or the opponent played a tournament or Swiss game in this time
                -- control during the month; analyse.py uses only games with 0 (main sample) and
                -- all rated games for the robustness row (added 30 Nov 2026)
