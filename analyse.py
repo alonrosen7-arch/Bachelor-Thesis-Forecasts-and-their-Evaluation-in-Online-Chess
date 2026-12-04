@@ -201,6 +201,9 @@ def deskriptiv(df):
     # share of games at the edges of the reliability diagram (forecast below 0.2 or above 0.8)
     for tempo, d in df.groupby("tempo"):
         z(f"desc-{tempo.lower()}-edge-pct", 100 * ((d["e"] < 0.2) | (d["e"] > 0.8)).mean(), "f1")
+        # mean and standard deviation of the selected player's rating, per game (added 4 Dec 2026)
+        z(f"desc-{tempo.lower()}-mean-r", d["r"].mean(), "f0")
+        z(f"desc-{tempo.lower()}-sd-r", d["r"].std(), "f0")
     return t
 
 
