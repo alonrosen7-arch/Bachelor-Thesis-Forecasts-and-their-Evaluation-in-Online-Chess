@@ -221,7 +221,10 @@ def baue_datensatz(dateien):
                -- that analyse.py can apply the >= 50 games filter and the robustness row
                -- "rating change <= 15" to both players
                g.n_partien AS n_partien_geg,
-               g.r_aenderung_vorher AS r_aenderung_vorher_geg
+               g.r_aenderung_vorher AS r_aenderung_vorher_geg,
+               -- opponent's account name (added 4 Dec 2026), only for the robustness check
+               -- with standard errors clustered by player AND opponent
+               a.gegner
         FROM seq a
         LEFT JOIN seq g ON g.partie = a.partie AND g.spieler = a.gegner
         WHERE a.n_partien >= {MIN_GAMES}

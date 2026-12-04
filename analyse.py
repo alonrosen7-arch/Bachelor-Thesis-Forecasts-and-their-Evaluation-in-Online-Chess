@@ -449,6 +449,29 @@ def regressionen(df):
         z(f"{k}-gap", m1.params["niederlage_vorher"] - m2.params["niederlage_vorher"])
         z(f"{k}-white-points", m1.params["weiss"] / je_punkt, "f0")
 
+        # Robustness (added 4 Dec 2026): standard errors clustered by player AND by opponent
+        # (two-way, Cameron, Gelbach and Miller 2011), because the same opponent appears in
+        # many games. Coefficients are unchanged; only the standard errors, the tests of H1
+        # and H2 differ. Needs the column 'gegner' (data sets built from 4 Dec 2026).
+        if "gegner" in d.columns:
+            zweiweg = np.column_stack([gruppen, pd.factorize(d["gegner"])[0]])
+            print("Robustheit: Standardfehler zweifach geclustert (Spieler und Gegner):")
+            for nr, X in [("1", X1), ("2", X2)]:
+                mw = ols_cluster(d["s"], X, zweiweg)
+                se1 = (m1 if nr == "1" else m2).bse["niederlage_vorher"]
+                se2 = mw.bse["niederlage_vorher"]
+                t2 = mw.tvalues["niederlage_vorher"]
+                h1w = mw.f_test("niederlage_vorher = 0, remis_vorher = 0")
+                print(f"  ({nr}) c = {mw.params['niederlage_vorher']:+.4f}, SE {se2:.4f} "
+                      f"(nur Spieler: {se1:.4f}, Faktor {se2 / se1:.2f}), H2 t = {t2:.2f}, "
+                      f"H1 F = {float(h1w.fvalue):.2f}, p = {float(h1w.pvalue):.4g}")
+                z(f"{k}-{nr}-loss-se-twoway", se2)
+                z(f"{k}-{nr}-se-ratio-twoway", se2 / se1, "f2")
+                z(f"{k}-{nr}-h2-t-twoway", t2, "f1")
+                z(f"{k}-{nr}-h1-f-twoway", float(h1w.fvalue), "f1")
+        else:
+            print("Hinweis: Spalte 'gegner' fehlt (alter Datensatz); kein zweifaches Clustern.")
+
         schreibe_regressionstabelle(modelle, tempo, d["spieler"].nunique())
 
 
