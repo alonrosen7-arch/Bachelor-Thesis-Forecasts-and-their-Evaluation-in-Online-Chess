@@ -56,6 +56,11 @@ MIN_WERTUNG = 1000
 # by at most this many points (see robustheit()).
 MAX_AENDERUNG = 15
 
+# Active players: at least this many rated games in the time control during the month. The
+# player filter is applied in daten_vorbereiten.py (MIN_GAMES); the same limit is applied to
+# the opponent in lade_daten() (added 4 Dec 2026).
+MIN_PARTIEN = 50
+
 
 # ---------------------------------------------------------------------------
 # Numbers for the thesis text and tables (added 30 Nov 2026)
@@ -130,6 +135,18 @@ def lade_daten():
     FIG.mkdir(parents=True, exist_ok=True)
     TAB.mkdir(parents=True, exist_ok=True)
     df = duckdb.sql(f"SELECT * FROM read_parquet('{pfad.as_posix()}')").df()
+    if "n_partien_geg" in df.columns:
+        # the opponent must also be active: at least MIN_PARTIEN rated games in this time
+        # control during the month, as required for the player (added 4 Dec 2026)
+        haupt = (df["turnier_spieler"] == 0) & (df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)
+        for tempo, d in df[haupt].groupby("tempo"):
+            anteil = 100 * (1 - (d["n_partien_geg"] >= MIN_PARTIEN).mean())
+            z(f"desc-{tempo.lower()}-oppinactive-pct", anteil, "f1")
+            print(f"{tempo}: Gegner mit weniger als {MIN_PARTIEN} Partien im Monat: "
+                  f"{anteil:.2f} % der Partien der Hauptstichprobe, entfernt.")
+        df = df[df["n_partien_geg"] >= MIN_PARTIEN].copy()
+    else:
+        print("Hinweis: Spalte 'n_partien_geg' fehlt (alter Datensatz); Gegner nicht auf Aktivitaet geprueft.")
     if "vorige_beendet" in df.columns:
         # previous game must have ended before the current game started (added 3 Dec 2026);
         # share reported for the main sample (no tournament players, both ratings >= floor)
@@ -510,9 +527,15 @@ def robustheit(df_alle, df_haupt, df_turnier=None):
     # rating before the previous game = r_geg + 400 * log10(E_v / (1 - E_v)).
     ev = df_haupt["e_vorher_wertung"].clip(1e-9, 1 - 1e-9)
     aenderung = df_haupt["r"] - (df_haupt["r_geg"] + 400 * np.log10(ev / (1 - ev)))
+    ruhig = aenderung.abs() <= MAX_AENDERUNG
+    if "r_aenderung_vorher_geg" in df_haupt.columns:
+        # symmetric (added 4 Dec 2026): the opponent's rating change in its previous game must
+        # also be at most MAX_AENDERUNG; unknown (NaN, e.g. first game of the month) is dropped,
+        # as for the player
+        ruhig &= df_haupt["r_aenderung_vorher_geg"].abs() <= MAX_AENDERUNG
     varianten = {"Main sample": df_haupt,
                  "Without draws": df_haupt[df_haupt["s"] != 0.5],
-                 f"Rating change <= {MAX_AENDERUNG}": df_haupt[aenderung.abs() <= MAX_AENDERUNG]}
+                 f"Rating change <= {MAX_AENDERUNG}": df_haupt[ruhig]}
     if MIN_WERTUNG is not None:
         varianten["Incl. low ratings"] = df_alle
     if df_turnier is not None:

@@ -216,7 +216,12 @@ def baue_datensatz(dateien):
                -- control during the month; analyse.py uses only games with 0 (main sample) and
                -- all rated games for the robustness row (added 30 Nov 2026)
                CASE WHEN a.n_turnier = 0 AND coalesce(g.n_turnier, 1) = 0 THEN 0 ELSE 1 END
-                    AS turnier_spieler
+                    AS turnier_spieler,
+               -- opponent's activity and rating change before this game (added 4 Dec 2026), so
+               -- that analyse.py can apply the >= 50 games filter and the robustness row
+               -- "rating change <= 15" to both players
+               g.n_partien AS n_partien_geg,
+               g.r_aenderung_vorher AS r_aenderung_vorher_geg
         FROM seq a
         LEFT JOIN seq g ON g.partie = a.partie AND g.spieler = a.gegner
         WHERE a.n_partien >= {MIN_GAMES}
