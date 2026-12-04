@@ -41,6 +41,23 @@ month. `daten_vorbereiten.py` marks such players (column `turnier_spieler`), and
 `analyse.py` drops them from the main sample; the robustness row "Incl. tournament
 players" keeps them. Details are in Chapter 3 and Appendix E.2 of the thesis.
 
+Further filters (same for every month):
+
+- **Active players.** Both the player and the opponent must have played at least 50 rated
+  games in the time control during the month (player: `daten_vorbereiten.py`; opponent:
+  `analyse.py`, column `n_partien_geg`).
+- **Short breaks.** The player's previous game must have started at most 30 minutes before
+  the current game (player only; the opponent's previous loss is a control variable).
+- **Previous game finished.** The current rating must equal the rating before the previous
+  game plus its rating change (column `vorige_beendet`). Otherwise the previous game was
+  still running when the current game started, and its result was not yet known; these
+  games are dropped.
+- **Rating floor.** Both ratings at least 1000 (robustness row "Incl. low ratings" without
+  this filter).
+- **Robustness row "Rating change <= 15".** Keeps only games in which the ratings of both
+  players changed by at most 15 points in their previous game (columns
+  `e_vorher_wertung` and `r_aenderung_vorher_geg`), to leave out new accounts.
+
 ## Reproducing the results
 
 Run the scripts from this folder, in this order.
