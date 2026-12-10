@@ -66,7 +66,10 @@ def zeichne_corp(ax, e, s, farbe, label):
 
 def diagramm_rahmen(ax, titel):
     """45-degree line, axes and title, as in all reliability diagrams of the thesis."""
-    ax.plot([0, 1], [0, 1], linestyle="--", color="grey", linewidth=1, label="perfect calibration")
+    # zorder 3: the diagonal is drawn on top of the CORP curves, so it stays visible where the
+    # curves lie on it (changed 10 Dec 2026)
+    ax.plot([0, 1], [0, 1], linestyle="--", color="grey", linewidth=1, label="perfect calibration",
+            zorder=3)
     ax.set_xlabel("Forecast (expected score)")
     ax.set_ylabel("Conditional mean score (CORP)")
     ax.set_title(titel)
