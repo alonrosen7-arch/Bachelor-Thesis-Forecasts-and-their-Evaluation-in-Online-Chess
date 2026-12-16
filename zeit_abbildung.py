@@ -1,0 +1,133 @@
+"""
+Time since the previous game (added 16 Dec 2026 at the supervisor's suggestion).
+
+Does the post-loss shortfall depend on how much time has passed since the previous game?
+The pause is measured from the START of the previous game to the start of the current game
+(the data contain no end times), so it includes the duration of the previous game.
+
+Data: the data set WITHOUT the 30-minute limit,
+    python daten_vorbereiten.py 2025 3 --nur-bauen --alle-pausen
+Same main-sample filters as analyse.py (no tournament players, both ratings >= 1000,
+opponent with >= 50 games, previous game finished, rating change of the previous game known).
+
+Model (per time control and per forecast, standard errors clustered by player):
+    S = a + b E + sum_k g_k Window_k + sum_k c_k (Loss x Window_k)
+          + c2 Draw + d OppLoss + f White + u
+c_k is the effect of a loss (vs. a win) in pause window k; Window_k (k > 1) are dummies
+for the pause windows, the first window is the reference.
+
+Run:
+    python zeit_abbildung.py analysedaten_2025-03_alle_pausen.parquet
+
+Result: figures/<month>/zeit_<tempo>.pdf/.png, tables/<month>/zeit.tex, numbers in the terminal
+"""
+
+import sys
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import duckdb
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+
+plt.rcParams["font.family"] = "DejaVu Sans"   # as in the other figures
+
+ORDNER = Path(__file__).resolve().parent
+MIN_WERTUNG = 1000
+MIN_PARTIEN = 50
+# pause windows in minutes (start to start), chosen 16 Dec 2026 (user: fine windows)
+FENSTER = [(0, 2, "≤ 2 min"), (3, 5, "3–5 min"), (6, 10, "6–10 min"), (11, 30, "11–30 min"),
+           (31, 120, "31 min–2 h"), (121, 1440, "2–24 h"), (1441, 10 ** 9, "> 24 h")]
+
+
+def lade(pfad):
+    df = duckdb.sql(f"""
+        SELECT tempo, spieler, s, e, e_vorher_wertung, niederlage_vorher, remis_vorher,
+               gegner_niederlage_vorher, weiss, pause_min
+        FROM read_parquet('{pfad.as_posix()}')
+        WHERE turnier_spieler = 0 AND r >= {MIN_WERTUNG} AND r_geg >= {MIN_WERTUNG}
+          AND n_partien_geg >= {MIN_PARTIEN} AND coalesce(vorige_beendet, 1) != 0
+          AND e_vorher_wertung IS NOT NULL
+    """).df()
+    df["fenster"] = -1
+    for k, (von, bis, _) in enumerate(FENSTER):
+        df.loc[(df["pause_min"] >= von) & (df["pause_min"] <= bis), "fenster"] = k
+    return df[df["fenster"] >= 0]
+
+
+def schaetze(d, prognose):
+    X = pd.DataFrame({"e": d[prognose]})
+    for k in range(len(FENSTER)):
+        if k > 0:
+            X[f"f{k}"] = (d["fenster"] == k).astype(float)
+        X[f"loss_f{k}"] = d["niederlage_vorher"] * (d["fenster"] == k)
+    X["remis"] = d["remis_vorher"]
+    X["opploss"] = d["gegner_niederlage_vorher"]
+    X["weiss"] = d["weiss"]
+    X = sm.add_constant(X)
+    m = sm.OLS(d["s"], X).fit(cov_type="cluster", cov_kwds={"groups": pd.factorize(d["spieler"])[0]})
+    return m
+
+
+def main():
+    pfad = ORDNER / (sys.argv[1] if len(sys.argv) > 1 else "analysedaten_2025-03_alle_pausen.parquet")
+    monat = pfad.stem.replace("analysedaten_", "").replace("_alle_pausen", "")
+    fig_dir, tab_dir = ORDNER / "figures" / monat, ORDNER / "tables" / monat
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    tab_dir.mkdir(parents=True, exist_ok=True)
+    df = lade(pfad)
+
+    zeilen = []
+    for tempo, d in df.groupby("tempo"):
+        print(f"\n=== {tempo}: {len(d):,} games ===")
+        ergebnis = {}
+        for name, prognose in [("current", "e"), ("lagged", "e_vorher_wertung")]:
+            m = schaetze(d, prognose)
+            ergebnis[name] = m
+            # test: is the loss effect the same in all windows?
+            gleich = ", ".join(f"loss_f{k} = loss_f0" for k in range(1, len(FENSTER)))
+            f = m.f_test(gleich)
+            print(f"{name:8s} b = {m.params['e']:.3f}; F-test equal c in all windows: "
+                  f"F = {float(f.fvalue):.2f}, p = {float(f.pvalue):.4f}")
+        for k, (_, _, label) in enumerate(FENSTER):
+            n = int((d["fenster"] == k).sum())
+            anteil_n = 100 * d.loc[d["fenster"] == k, "niederlage_vorher"].mean()
+            zeile = {"Time control": tempo, "Pause": label, "Games": n, "After loss (%)": anteil_n}
+            for name, m in ergebnis.items():
+                zeile[f"c {name}"] = m.params[f"loss_f{k}"]
+                zeile[f"SE {name}"] = m.bse[f"loss_f{k}"]
+            zeilen.append(zeile)
+
+        # figure: c per window with 95 % confidence intervals, both forecasts
+        t = pd.DataFrame([z for z in zeilen if z["Time control"] == tempo])
+        x = np.arange(len(FENSTER))
+        fig, ax = plt.subplots(figsize=(6.5, 4.2))
+        ax.axhline(0, color="grey", linewidth=1)
+        for name, farbe, versatz, label in [("current", "#c0392b", -0.12, "current rating"),
+                                            ("lagged", "#1e8449", 0.12, "lagged rating")]:
+            ax.errorbar(x + versatz, t[f"c {name}"], yerr=1.96 * t[f"SE {name}"], fmt="o",
+                        color=farbe, capsize=3, markersize=5, label=label)
+        ax.axvline(3.5, color="grey", linestyle=":", linewidth=1)
+        ax.text(3.45, ax.get_ylim()[1], "main sample ", ha="right", va="top", fontsize=8, color="grey")
+        ax.set_xticks(x)
+        ax.set_xticklabels([f"{f[2]}\n(n = {n / 1000:,.0f}k)" for f, n in zip(FENSTER, t["Games"])],
+                           fontsize=7.5)
+        ax.set_xlabel("Time since the start of the previous game")
+        ax.set_ylabel("Effect of a loss in the previous game (c)")
+        ax.set_title(f"Post-loss effect by time since the previous game, {tempo}")
+        ax.legend(fontsize=8, loc="lower right")
+        fig.tight_layout()
+        for endung in ["pdf", "png"]:
+            fig.savefig(fig_dir / f"zeit_{tempo.lower()}.{endung}")
+        plt.close(fig)
+
+    t = pd.DataFrame(zeilen)
+    print("\n" + t.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+    t.to_latex(tab_dir / "zeit.tex", index=False, float_format="%.4f")
+
+
+if __name__ == "__main__":
+    main()

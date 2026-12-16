@@ -20,6 +20,7 @@ Run (set the token first: $env:HF_TOKEN = "hf_..."):
     python daten_vorbereiten.py 2025 3 50 10      # ... at least 50 games, 10 % of the players
     python daten_vorbereiten.py 2025 3 --nur-bauen  # only rebuild the data set (parts already downloaded)
     python daten_vorbereiten.py 2025 4 50 10 10   # April 2025: another 10 % of the players (groups 10-19)
+    python daten_vorbereiten.py 2025 3 --nur-bauen --alle-pausen  # without the 30-minute limit
 """
 
 import os
@@ -31,6 +32,10 @@ import duckdb
 from huggingface_hub import HfApi
 
 NUR_BAUEN = "--nur-bauen" in sys.argv          # only step b), without download and without token
+# Added 16 Dec 2026 (supervisor: time since the previous game): keep games after ANY pause, not
+# only after at most 30 minutes, and write them to a separate file. The main data set and the
+# main analysis are unchanged; analyse.py restricts the main sample by pause_min itself.
+ALLE_PAUSEN = "--alle-pausen" in sys.argv
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 YEAR = int(ARGS[0]) if len(ARGS) > 0 else 2025
 MONTH = int(ARGS[1]) if len(ARGS) > 1 else 3
@@ -52,7 +57,7 @@ MONAT = f"{YEAR}-{MONTH:02d}"
 SPALTEN_DIR = ORDNER / "daten" / "spalten" / MONAT
 # folder for large intermediate results; can be changed with the environment variable DUCKDB_TMP
 TMP_DIR = Path(os.environ.get("DUCKDB_TMP", ORDNER / "daten" / "tmp"))
-OUT = ORDNER / f"analysedaten_{MONAT}.parquet"
+OUT = ORDNER / (f"analysedaten_{MONAT}_alle_pausen.parquet" if ALLE_PAUSEN else f"analysedaten_{MONAT}.parquet")
 
 SPALTEN = ("Site, White, Black, Result, WhiteElo, BlackElo, WhiteRatingDiff, BlackRatingDiff, "
            "UTCDate, UTCTime, Event, WhiteTitle, BlackTitle")
@@ -234,7 +239,7 @@ def baue_datensatz(dateien):
           -- analyse.py so that the robustness check can include these players
           AND a.gewertet = 1
           AND a.s_vorher IS NOT NULL
-          AND date_diff('minute', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN}
+          AND ({1 if ALLE_PAUSEN else 0} = 1 OR date_diff('minute', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN})
           -- every game only once: White or Black chosen at random (reproducibly)
           AND ((hash(a.partie) % 2 = 0) = (a.farbe = 'weiss'))
           -- random sample of the players (reproducible)

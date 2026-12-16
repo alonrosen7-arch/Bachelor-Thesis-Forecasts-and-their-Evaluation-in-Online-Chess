@@ -628,12 +628,35 @@ def bedingung_mittelwertung(df):
             z(f"{k}-delta", delta, "f2")
             z(f"{k}-dist", abstand, "f2")
             z(f"{k}-pos", abstand / delta, "f2")
+            # Shares (supervisor, 16 Dec 2026): where does the average rating lie for single
+            # games and for single players? Position per game = (average - current) /
+            # (lagged - current); < 0: beyond the current rating, 0..1: between, > 1: beyond
+            # the lagged rating. Games without a rating change (lagged = current) are left out.
+            x = x.assign(dl=x["r_lag"] - x["r"], ab=x["r_mittel"] - x["r"])
+            xg = x[x["dl"].abs() > 0.5]
+            lage_g = xg["ab"] / xg["dl"]
+            sp = xg.groupby("spieler")[["ab", "dl"]].mean()
+            lage_s = sp["ab"] / sp["dl"]
+            anteile = {}
+            for name, lage in [("games", lage_g), ("players", lage_s)]:
+                for teil, maske in [("beyond-current", lage < 0), ("between", (lage >= 0) & (lage <= 1)),
+                                    ("beyond-lagged", lage > 1)]:
+                    anteile[f"{name}-{teil}"] = 100 * maske.mean()
+                    z(f"{k}-{name}-{teil}-pct", 100 * maske.mean(), "f1")
+            z(f"{k}-players", len(sp), "int")
             zeilen.append({"Time control": tempo,
                            "Previous game": "Loss" if vorige == "Niederlage" else "Win",
                            "Games": len(x),
                            "Lagged minus current": delta,
                            "Average minus current": abstand,
-                           "Position": abstand / delta})
+                           "Position": abstand / delta,
+                           "Games: beyond current (%)": anteile["games-beyond-current"],
+                           "Games: between (%)": anteile["games-between"],
+                           "Games: beyond lagged (%)": anteile["games-beyond-lagged"],
+                           "Players": len(sp),
+                           "Players: beyond current (%)": anteile["players-beyond-current"],
+                           "Players: between (%)": anteile["players-between"],
+                           "Players: beyond lagged (%)": anteile["players-beyond-lagged"]})
     t = pd.DataFrame(zeilen)
     print(t.round(2).to_string(index=False))
     als_latex(t.round(2), "bedingung_mittelwertung.tex",
