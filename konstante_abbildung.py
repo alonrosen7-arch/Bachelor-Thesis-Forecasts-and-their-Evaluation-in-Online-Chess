@@ -10,8 +10,10 @@ This script
      best constant (same format as the diagrams from analyse.py, see corp.py),
   5. writes a LaTeX table.
 
-Same sample as in analyse.py (both ratings >= 1000, only games with a known rating
-before the previous game).
+Same games as in the Brier-score table of analyse.py: main sample (no tournament players,
+both ratings >= 1000, opponent with at least 50 games in the month, previous game finished
+before the current one) and only games with a known rating before the previous game.
+(Until 16 Dec 2026 the script used only the rating floor, i.e. a larger sample.)
 
 Run:
     python konstante_abbildung.py analysedaten_2025-03.parquet
@@ -38,6 +40,7 @@ ORDNER = Path(__file__).resolve().parent
 FIG = ORDNER.parent / "figures"
 TAB = ORDNER.parent / "tables"
 MIN_WERTUNG = 1000
+MIN_PARTIEN = 50                                 # opponent activity, as in analyse.py
 GRENZEN = (300, 1000)                            # search range for the constant
 TEILUNG = pd.Timestamp("2025-03-16", tz="UTC")  # start of the test half
 
@@ -73,7 +76,9 @@ def main():
     df = duckdb.sql(f"""
         SELECT tempo, zeit, r, r_geg, CAST(s AS DOUBLE) AS s
         FROM read_parquet('{pfad.as_posix()}')
-        WHERE r >= {MIN_WERTUNG} AND r_geg >= {MIN_WERTUNG} AND e_vorher_wertung IS NOT NULL
+        WHERE turnier_spieler = 0 AND r >= {MIN_WERTUNG} AND r_geg >= {MIN_WERTUNG}
+          AND n_partien_geg >= {MIN_PARTIEN} AND coalesce(vorige_beendet, 1) != 0
+          AND e_vorher_wertung IS NOT NULL
     """).df()
     df["d"] = df["r"].astype(float) - df["r_geg"].astype(float)
     FIG.mkdir(exist_ok=True)
@@ -120,7 +125,8 @@ def main():
 
     # LaTeX table
     z = [r"\begin{table}[htbp]", r"  \centering", r"  \small",
-         r"  \caption{Forecast with the standard Elo constant 400 and with a re-estimated constant}",
+         r"  \caption{Forecast with the standard Elo constant 400 and with a re-estimated constant,",
+         r"  exploration sample (March 2025)}",
          r"  \label{tab:constant}", r"  \begin{tabular}{lrr}", r"    \toprule",
          r"    & Blitz & Bullet \\", r"    \midrule"]
     bl, bu = t.set_index("tempo").loc["Blitz"], t.set_index("tempo").loc["Bullet"]
@@ -140,9 +146,9 @@ def main():
     zeile("Brier score 16--31 March, constant 400", bl.oos_400, bu.oos_400, "{:.4f}")
     zeile("Brier score 16--31 March, constant from 1--15 March", bl.oos_best, bu.oos_best, "{:.4f}")
     z += [r"    \bottomrule", r"  \end{tabular}", "", r"  \medskip",
-          r"  \footnotesize Note: Same games as in Table~\ref{tab:brier}. The re-estimated constant "
-          r"minimises the Brier score; the maximum-likelihood constant maximises the "
-          r"(quasi-)log-likelihood with draws counted as 0.5.",
+          r"  \footnotesize Note: Rated Lichess games, March 2025, same games as in "
+          r"Table~\ref{tab:regression-march}. The re-estimated constant minimises the Brier score; "
+          r"the maximum-likelihood constant maximises the (quasi-)log-likelihood with draws counted as 0.5.",
           r"\end{table}"]
     (TAB / "konstante.tex").write_text("\n".join(z), encoding="utf-8")
     print("\nGespeichert: figures/konstante_blitz.pdf, figures/konstante_bullet.pdf, tables/konstante.tex")

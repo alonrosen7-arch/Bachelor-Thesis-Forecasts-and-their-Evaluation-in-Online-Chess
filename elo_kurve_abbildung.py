@@ -6,7 +6,8 @@ score is plotted together with the Elo formula E = 1 / (1 + 10^(-D/c)) for c = 4
 the constant c that minimises the Brier score (as in konstante_abbildung.py).
 
 Same main sample as in analyse.py: no tournament players, both ratings >= 1000, opponent
-with at least 50 games in the month, previous game finished before the current one.
+with at least 50 games in the month, previous game finished before the current one, rating
+before the previous game known (the same games as in konstante_abbildung.py).
 
 Run:
     python elo_kurve_abbildung.py analysedaten_2025-03.parquet
@@ -47,6 +48,7 @@ def main():
         FROM read_parquet('{pfad.as_posix()}')
         WHERE turnier_spieler = 0 AND r >= {MIN_WERTUNG} AND r_geg >= {MIN_WERTUNG}
           AND n_partien_geg >= {MIN_PARTIEN} AND coalesce(vorige_beendet, 1) != 0
+          AND e_vorher_wertung IS NOT NULL
     """).df()
     df["d"] = df["r"].astype(float) - df["r_geg"].astype(float)
     FIG.mkdir(exist_ok=True)
