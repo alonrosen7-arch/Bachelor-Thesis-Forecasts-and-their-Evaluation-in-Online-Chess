@@ -71,6 +71,10 @@ Run the scripts from this folder, in this order.
 | 3 | `python uebernehmen.py 2025-03` (and the confirmation month) | copies `zahlen.tex` and the CORP diagrams into the thesis | all chapters |
 | 4 | `python konstante_abbildung.py analysedaten_2025-03.parquet` | re-estimated Elo scale constant | App. B |
 | 5 | `python sessions_abbildung.py` | time between games and session lengths | App. E.1 |
+| 6 | `python daten_vorbereiten.py 2025 3 --nur-bauen --alle-pausen` | `analysedaten_2025-03_alle_pausen.parquet`: the same sample without the 30-minute limit (parts from step 1 are reused) | Ch. 5 |
+| 7 | `python zeit_abbildung.py analysedaten_2025-03_alle_pausen.parquet` | effect of a loss by time since the start of the previous game (pause windows), figures `figures/<month>/zeit_*.pdf` | Ch. 5 |
+| 8 | `python steigung_pruefung.py analysedaten_2025-03.parquet` | slope b of the simple Mincer-Zarnowitz regression for other forecasts and subgroups (why the forecast is too extreme) | Ch. 5 |
+| 9 | `python elo_kurve_abbildung.py analysedaten_2025-03.parquet` | Elo curve against the actual mean score by rating difference, `../figures/elo_kurve_*.pdf` | App. B |
 
 `corp.py` is a helper module (CORP reliability diagrams and the CORP decomposition of the
 Brier score, Dimitriadis, Gneiting and Jordan 2021) used by steps 2 and 4; it is not run on

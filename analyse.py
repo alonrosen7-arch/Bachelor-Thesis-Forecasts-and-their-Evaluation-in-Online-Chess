@@ -658,6 +658,10 @@ def bedingung_mittelwertung(df):
                            "Players: between (%)": anteile["players-between"],
                            "Players: beyond lagged (%)": anteile["players-beyond-lagged"]})
     t = pd.DataFrame(zeilen)
+    # ranges over both time controls and both previous results, for the text (16 Dec 2026)
+    for spalte, k in [("Games: between (%)", "games"), ("Players: between (%)", "players")]:
+        z(f"avg-{k}-between-min-pct", t[spalte].min(), "f0")
+        z(f"avg-{k}-between-max-pct", t[spalte].max(), "f0")
     print(t.round(2).to_string(index=False))
     als_latex(t.round(2), "bedingung_mittelwertung.tex",
               "Position of the average rating between the current and the lagged rating",
