@@ -75,6 +75,7 @@ Run the scripts from this folder, in this order.
 | 7 | `python zeit_abbildung.py analysedaten_2025-03_alle_pausen.parquet` | effect of a loss by time since the start of the previous game (pause windows), figures `figures/<month>/zeit_*.pdf` | Ch. 5 |
 | 8 | `python steigung_pruefung.py analysedaten_2025-03.parquet` | slope b of the simple Mincer-Zarnowitz regression for other forecasts and subgroups (why the forecast is too extreme) | Ch. 5 |
 | 9 | `python elo_kurve_abbildung.py analysedaten_2025-03.parquet` | Elo curve against the actual mean score by rating difference, `../figures/elo_kurve_*.pdf` | App. B |
+| 10 | `python filter_steigung.py analysedaten_2025-03.parquet` | slope b for all normal rated games of the month (from the parts of step 1) and with the filters of the main sample added one at a time (is the flat slope caused by the filters?) | Ch. 5 |
 
 `corp.py` is a helper module (CORP reliability diagrams and the CORP decomposition of the
 Brier score, Dimitriadis, Gneiting and Jordan 2021) used by steps 2 and 4; it is not run on
