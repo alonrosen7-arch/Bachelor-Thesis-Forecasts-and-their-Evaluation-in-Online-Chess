@@ -69,7 +69,7 @@ def main():
         fig, ax = plt.subplots(figsize=(5, 5))
         ax.axvspan(-200, 200, color="#eeeeee", zorder=0)
         ax.plot(x, prognose(x, 400), color="#c0392b", linewidth=1.5, label="constant 400 (Elo)")
-        ax.plot(x, prognose(x, c_brier), color="#1e8449", linewidth=1.5, linestyle="--",
+        ax.plot(x, prognose(x, c_brier), color="#2471a3", linewidth=1.5, linestyle="--",
                 label=f"constant {c_brier:.0f} (best fit)")
         ax.scatter(b["mitte"], b["mean"], s=np.clip(b["size"] / 2000, 8, 60), color="black",
                    edgecolor="white", linewidth=0.5, zorder=3, label="mean score (25-point bins)")

@@ -4,6 +4,8 @@ Step 3: copy the results of one month into the thesis (added 30 Nov 2026).
 After  python analyse.py <data set>  has run, this script copies
   tables/<month>/zahlen.tex      -> ../tables/zahlen_<month>.tex   (all numbers, see analyse.py)
   figures/<month>/corp_*.pdf     -> ../figures/corp_*_<name>.pdf   (CORP reliability diagrams)
+  tables/<month>/zahlen_zeit.tex -> ../tables/zahlen_zeit_<month>.tex (time analysis, zeit_abbildung.py)
+  figures/<month>/zeit_beide.pdf -> ../figures/zeit_beide_<name>.pdf (time analysis)
 where <name> is "maerz" for 2025-03 and "april" for 2025-04 (the file names the thesis uses).
 
 The thesis prints a number with  \\Z{<month>}{<name>}  (defined in main.tex); a number that
@@ -21,7 +23,7 @@ from pathlib import Path
 ORDNER = Path(__file__).resolve().parent
 THESIS = ORDNER.parent
 NAMEN = {"2025-03": "maerz", "2025-04": "april"}
-ABBILDUNGEN = ["corp_blitz", "corp_bullet"]
+ABBILDUNGEN = ["corp_blitz", "corp_bullet", "zeit_beide"]  # zeit_beide added 17 Dec 2026
 
 if len(sys.argv) != 2 or sys.argv[1] not in NAMEN:
     sys.exit(f"Aufruf: python uebernehmen.py <Monat>, Monat einer von {list(NAMEN)}")
@@ -35,6 +37,14 @@ ziel = THESIS / "tables" / f"zahlen_{monat}.tex"
 shutil.copyfile(quelle, ziel)
 n = sum(1 for zeile in quelle.read_text(encoding="utf-8").splitlines() if zeile.startswith(r"\Zdef"))
 print(f"{n} Zahlen -> tables/{ziel.name}")
+
+# numbers of the time analysis (zeit_abbildung.py, added 17 Dec 2026)
+q = ORDNER / "tables" / monat / "zahlen_zeit.tex"
+if q.exists():
+    shutil.copyfile(q, THESIS / "tables" / f"zahlen_zeit_{monat}.tex")
+    print(f"{q.name} -> tables/zahlen_zeit_{monat}.tex")
+else:
+    print(f"WARNUNG: {q} fehlt (zeit_abbildung.py laufen lassen)")
 
 for abb in ABBILDUNGEN:
     q = ORDNER / "figures" / monat / f"{abb}.pdf"

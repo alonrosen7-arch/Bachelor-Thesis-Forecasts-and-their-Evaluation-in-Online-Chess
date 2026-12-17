@@ -19,7 +19,8 @@ for the pause windows, the first window is the reference.
 Run:
     python zeit_abbildung.py analysedaten_2025-03_alle_pausen.parquet
 
-Result: figures/<month>/zeit_<tempo>.pdf/.png, tables/<month>/zeit.tex, numbers in the terminal
+Result: figures/<month>/zeit_<tempo>.pdf/.png, tables/<month>/zeit.tex, tables/<month>/zahlen_zeit.tex
+(numbers for the text), numbers in the terminal
 """
 
 import sys
@@ -38,8 +39,10 @@ plt.rcParams["font.family"] = "DejaVu Sans"   # as in the other figures
 ORDNER = Path(__file__).resolve().parent
 MIN_WERTUNG = 1000
 MIN_PARTIEN = 50
-# pause windows in minutes (start to start), chosen 16 Dec 2026 (user: fine windows)
-FENSTER = [(0, 2, "≤ 2 min"), (3, 5, "3–5 min"), (6, 10, "6–10 min"), (11, 30, "11–30 min"),
+# pause windows in minutes (start to start), chosen 16 Dec 2026 (user: fine windows);
+# 17 Dec 2026 (user, Word round 17): the first two windows merged into "≤ 5 min", because a pause of
+# at most 2 minutes in blitz mostly means a very short previous game (e.g. an early resignation)
+FENSTER = [(0, 5, "≤ 5 min"), (6, 10, "6–10 min"), (11, 30, "11–30 min"),
            (31, 120, "31 min–2 h"), (121, 1440, "2–24 h"), (1441, 10 ** 9, "> 24 h")]
 
 
@@ -80,7 +83,7 @@ def main():
     tab_dir.mkdir(parents=True, exist_ok=True)
     df = lade(pfad)
 
-    zeilen = []
+    zeilen, zahlen = [], []
     for tempo, d in df.groupby("tempo"):
         print(f"\n=== {tempo}: {len(d):,} games ===")
         ergebnis = {}
@@ -92,6 +95,7 @@ def main():
             f = m.f_test(gleich)
             print(f"{name:8s} b = {m.params['e']:.3f}; F-test equal c in all windows: "
                   f"F = {float(f.fvalue):.2f}, p = {float(f.pvalue):.4f}")
+            zahlen.append((f"zeit-{tempo.lower()}-{name}-equal-p", f"{float(f.pvalue):.3f}"))
         for k, (_, _, label) in enumerate(FENSTER):
             n = int((d["fenster"] == k).sum())
             anteil_n = 100 * d.loc[d["fenster"] == k, "niederlage_vorher"].mean()
@@ -99,26 +103,31 @@ def main():
             for name, m in ergebnis.items():
                 zeile[f"c {name}"] = m.params[f"loss_f{k}"]
                 zeile[f"SE {name}"] = m.bse[f"loss_f{k}"]
+                # numbers for the text: window k + 1 (1 = first window), e.g. zeit-blitz-1-current-c
+                zahlen.append((f"zeit-{tempo.lower()}-{k + 1}-{name}-c", f"{m.params[f'loss_f{k}']:.4f}"))
+            zahlen.append((f"zeit-{tempo.lower()}-{k + 1}-games", f"{n:,}".replace(",", "{,}")))
             zeilen.append(zeile)
 
-        # figure: c per window with 95 % confidence intervals, both forecasts
+        # figure: c per window with 95 % confidence intervals, current rating only (17 Dec 2026,
+        # user): with the lagged rating every coefficient is lower by about the same amount (the
+        # rating change of the previous game), so it shows the same pattern over time; the lagged
+        # estimates stay in the table
         t = pd.DataFrame([z for z in zeilen if z["Time control"] == tempo])
         x = np.arange(len(FENSTER))
         fig, ax = plt.subplots(figsize=(6.5, 4.2))
         ax.axhline(0, color="grey", linewidth=1)
-        for name, farbe, versatz, label in [("current", "#c0392b", -0.12, "current rating"),
-                                            ("lagged", "#1e8449", 0.12, "lagged rating")]:
-            ax.errorbar(x + versatz, t[f"c {name}"], yerr=1.96 * t[f"SE {name}"], fmt="o",
-                        color=farbe, capsize=3, markersize=5, label=label)
-        ax.axvline(3.5, color="grey", linestyle=":", linewidth=1)
-        ax.text(3.45, ax.get_ylim()[1], "main sample ", ha="right", va="top", fontsize=8, color="grey")
+        ax.errorbar(x, t["c current"], yerr=1.96 * t["SE current"], fmt="o", color="#c0392b",
+                    capsize=3, markersize=5, label="current rating")
+        grenze = sum(1 for f in FENSTER if f[1] <= 30) - 0.5   # last window of the main sample
+        ax.axvline(grenze, color="grey", linestyle=":", linewidth=1)
+        ax.text(grenze - 0.05, ax.get_ylim()[1], "main sample ", ha="right", va="top", fontsize=8,
+                color="grey")
         ax.set_xticks(x)
         ax.set_xticklabels([f"{f[2]}\n(n = {n / 1000:,.0f}k)" for f, n in zip(FENSTER, t["Games"])],
                            fontsize=7.5)
         ax.set_xlabel("Time since the start of the previous game")
         ax.set_ylabel("Effect of a loss in the previous game (c)")
         ax.set_title(f"Post-loss effect by time since the previous game, {tempo}")
-        ax.legend(fontsize=8, loc="lower right")
         fig.tight_layout()
         for endung in ["pdf", "png"]:
             fig.savefig(fig_dir / f"zeit_{tempo.lower()}.{endung}")
@@ -126,7 +135,33 @@ def main():
 
     t = pd.DataFrame(zeilen)
     print("\n" + t.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+
+    # figure for the thesis (17 Dec 2026): both time controls in one panel at full text width,
+    # so that the labels stay readable; same two colours as the CORP diagrams
+    x = np.arange(len(FENSTER))
+    fig, ax = plt.subplots(figsize=(6.5, 3.3))
+    ax.axhline(0, color="grey", linewidth=1)
+    for tempo, farbe, versatz in [("Blitz", "#c0392b", -0.1), ("Bullet", "#2471a3", 0.1)]:
+        tt = t[t["Time control"] == tempo]
+        ax.errorbar(x + versatz, tt["c current"], yerr=1.96 * tt["SE current"], fmt="o",
+                    color=farbe, capsize=3, markersize=5, label=tempo.lower())
+    grenze = sum(1 for f in FENSTER if f[1] <= 30) - 0.5
+    ax.axvline(grenze, color="grey", linestyle=":", linewidth=1)
+    ax.text(grenze - 0.05, ax.get_ylim()[1], "main sample ", ha="right", va="top", fontsize=8,
+            color="grey")
+    ax.set_xticks(x)
+    ax.set_xticklabels([f[2] for f in FENSTER], fontsize=9)
+    ax.set_xlabel("Time since the start of the previous game")
+    ax.set_ylabel("Effect of a loss (c)")
+    ax.legend(fontsize=9, loc="lower right")
+    fig.tight_layout()
+    for endung in ["pdf", "png"]:
+        fig.savefig(fig_dir / f"zeit_beide.{endung}")
+    plt.close(fig)
     t.to_latex(tab_dir / "zeit.tex", index=False, float_format="%.4f")
+    # numbers for the thesis text (added 17 Dec 2026), copied into the thesis by uebernehmen.py
+    (tab_dir / "zahlen_zeit.tex").write_text(
+        "".join(f"\\Zdef{{{monat}}}{{{k}}}{{\\ensuremath{{{v}}}}}\n" for k, v in zahlen), encoding="utf-8")
 
 
 if __name__ == "__main__":

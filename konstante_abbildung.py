@@ -109,7 +109,7 @@ def main():
         diagramm_rahmen(ax, f"Elo scale constant, {tempo}")
         zerlegungen = []
         for c, farbe, label in [(400, "#c0392b", "constant 400 (Elo)"),
-                                (c_brier, "#1e8449", f"constant {c_rund} (best fit)")]:
+                                (c_brier, "#2471a3", f"constant {c_rund} (best fit)")]:
             zerlegungen.append((f"c = {int(round(c))}", zeichne_corp(ax, prognose(d, c), s, farbe, label)))
         zerlegung_text(ax, zerlegungen)
         histogramm(ax, prognose(d, 400))

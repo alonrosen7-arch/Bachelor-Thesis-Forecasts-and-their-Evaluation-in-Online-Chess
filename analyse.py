@@ -275,7 +275,7 @@ def brier_und_reliability(df):
         diagramm_rahmen(ax, f"After a loss: current vs. lagged rating, {tempo}")
         zerlegungen = []
         for spalte, farbe, label in [("e", "#c0392b", "current rating"),
-                                     ("e_vorher_wertung", "#1e8449", "lagged rating")]:
+                                     ("e_vorher_wertung", "#2471a3", "lagged rating")]:
             zerlegungen.append((label, zeichne_corp(ax, dd[spalte], dd["s"], farbe, label)))
         zerlegung_text(ax, zerlegungen)
         histogramm(ax, dd["e"])
