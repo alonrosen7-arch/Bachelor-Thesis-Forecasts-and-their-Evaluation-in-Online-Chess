@@ -39,8 +39,8 @@ plt.rcParams["font.family"] = "DejaVu Sans"   # as in the other figures
 ORDNER = Path(__file__).resolve().parent
 MIN_WERTUNG = 1000
 MIN_PARTIEN = 50
-# pause windows in minutes (start to start), chosen 16 Dec 2026 (user: fine windows);
-# 17 Dec 2026 (user, Word round 17): the first two windows merged into "≤ 5 min", because a pause of
+# pause windows in minutes (start to start), chosen 16 Dec 2026;
+# 17 Dec 2026: the first two windows merged into "≤ 5 min", because a pause of
 # at most 2 minutes in blitz mostly means a very short previous game (e.g. an early resignation)
 FENSTER = [(0, 5, "≤ 5 min"), (6, 10, "6–10 min"), (11, 30, "11–30 min"),
            (31, 120, "31 min–2 h"), (121, 1440, "2–24 h"), (1441, 10 ** 9, "> 24 h")]
@@ -108,8 +108,8 @@ def main():
             zahlen.append((f"zeit-{tempo.lower()}-{k + 1}-games", f"{n:,}".replace(",", "{,}")))
             zeilen.append(zeile)
 
-        # figure: c per window with 95 % confidence intervals, current rating only (17 Dec 2026,
-        # user): with the lagged rating every coefficient is lower by about the same amount (the
+        # figure: c per window with 95 % confidence intervals, current rating only (17 Dec 2026):
+        # with the lagged rating every coefficient is lower by about the same amount (the
         # rating change of the previous game), so it shows the same pattern over time; the lagged
         # estimates stay in the table
         t = pd.DataFrame([z for z in zeilen if z["Time control"] == tempo])
