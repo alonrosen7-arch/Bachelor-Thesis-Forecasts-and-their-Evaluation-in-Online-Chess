@@ -126,7 +126,7 @@ def main():
         ax.set_xticklabels([f"{f[2]}\n(n = {n / 1000:,.0f}k)" for f, n in zip(FENSTER, t["Games"])],
                            fontsize=7.5)
         ax.set_xlabel("Time since the start of the previous game")
-        ax.set_ylabel("Effect of a loss in the previous game (c)")
+        ax.set_ylabel(r"Effect of a loss in the previous game ($\tau_w$)")
         ax.set_title(f"Post-loss effect by time since the previous game, {tempo}")
         fig.tight_layout()
         for endung in ["pdf", "png"]:
@@ -152,7 +152,7 @@ def main():
     ax.set_xticks(x)
     ax.set_xticklabels([f[2] for f in FENSTER], fontsize=9)
     ax.set_xlabel("Time since the start of the previous game")
-    ax.set_ylabel("Effect of a loss (c)")
+    ax.set_ylabel(r"Effect of a loss ($\tau_w$)")
     ax.legend(fontsize=9, loc="lower right")
     fig.tight_layout()
     for endung in ["pdf", "png"]:
