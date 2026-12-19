@@ -48,7 +48,9 @@ def main():
         FROM read_parquet('{pfad.as_posix()}')
         WHERE turnier_spieler = 0 AND r >= {MIN_WERTUNG} AND r_geg >= {MIN_WERTUNG}
           AND n_partien_geg >= {MIN_PARTIEN} AND coalesce(vorige_beendet, 1) != 0
+          AND coalesce(vorige_beendet_geg, 1) != 0  -- opponent as well (19 Dec 2026)
           AND e_vorher_wertung IS NOT NULL
+          AND r_aenderung_vorher_geg IS NOT NULL  -- opponent's as well (19 Dec 2026)
     """).df()
     df["d"] = df["r"].astype(float) - df["r_geg"].astype(float)
     FIG.mkdir(exist_ok=True)

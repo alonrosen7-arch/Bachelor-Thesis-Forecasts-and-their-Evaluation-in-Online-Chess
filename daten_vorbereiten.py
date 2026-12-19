@@ -10,7 +10,9 @@ Procedure:
        without UltraBullet (own rating) and without BOTs; only games between two players
        who played no arena tournament or Swiss game in the time control during the month
      - active players: at least MIN_GAMES games in the month (per time control)
-     - per game: result, forecast, ratings, result of the previous game etc.
+     - per game: result, forecast, ratings, result of the previous game etc.; the previous
+       game must be known for the player AND the opponent, and for the player it must have
+       started at most 30 minutes (1800 seconds) before the current game
      - random sample of the active players (STICHPROBE_PROZENT), so that the analysis
        runs on a laptop
      Result: analysedaten_YYYY-MM.parquet
@@ -19,6 +21,7 @@ Run (set the token first: $env:HF_TOKEN = "hf_..."):
     python daten_vorbereiten.py 2025 3            # all of March 2025, at least 50 games
     python daten_vorbereiten.py 2025 3 50 10      # ... at least 50 games, 10 % of the players
     python daten_vorbereiten.py 2025 3 --nur-bauen  # only rebuild the data set (parts already downloaded)
+    python daten_vorbereiten.py 2025 5 --nur-laden  # only download the parts, do not build the data set
     python daten_vorbereiten.py 2025 4 50 10 10   # April 2025: another 10 % of the players (groups 10-19)
     python daten_vorbereiten.py 2025 3 --nur-bauen --alle-pausen  # without the 30-minute limit
 """
@@ -32,6 +35,7 @@ import duckdb
 from huggingface_hub import HfApi
 
 NUR_BAUEN = "--nur-bauen" in sys.argv          # only step b), without download and without token
+NUR_LADEN = "--nur-laden" in sys.argv          # only step a), download without building (added 19 Dec 2026)
 # Added 16 Dec 2026 (supervisor: time since the previous game): keep games after ANY pause, not
 # only after at most 30 minutes, and write them to a separate file. The main data set and the
 # main analysis are unchanged; analyse.py restricts the main sample by pause_min itself.
@@ -177,6 +181,7 @@ def baue_datensatz(dateien):
                LAG(zeit)        OVER w AS zeit_vorher,
                LAG(r_aenderung) OVER w AS r_aenderung_vorher,
                LAG(r)           OVER w AS r_vorher,
+               LAG(gegner)      OVER w AS gegner_vorher,
                COUNT(*) OVER (PARTITION BY spieler, tempo) AS n_partien,
                SUM(1 - normal) OVER (PARTITION BY spieler, tempo) AS n_turnier,
                AVG(s)   OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS punkte_serie,
@@ -184,7 +189,10 @@ def baue_datensatz(dateien):
                MAX(pause) OVER (w ROWS BETWEEN {SERIE} PRECEDING AND CURRENT ROW) AS max_pause_serie,
                LAG(r, {SERIE + 1}) OVER w AS r_vor_serie
         FROM (SELECT *,
-                     date_diff('minute', LAG(zeit) OVER (PARTITION BY spieler, tempo ORDER BY zeit, partie), zeit) AS pause
+                     -- pause in whole minutes, rounded UP from the exact number of seconds
+                     -- (changed 19 Dec 2026; before: number of minute boundaries, so that '<= 30'
+                     -- could mean up to 30:59), i.e. pause <= 30 means at most 1800 seconds
+                     CAST(ceil(date_diff('second', LAG(zeit) OVER (PARTITION BY spieler, tempo ORDER BY zeit, partie), zeit) / 60.0) AS INTEGER) AS pause
               FROM lang)
         -- 'partie' breaks ties: a player can have two games with the same start time;
         -- without it the order (and so the previous game) could differ between runs
@@ -202,7 +210,11 @@ def baue_datensatz(dateien):
                CASE WHEN a.s_vorher = 0   THEN 1 ELSE 0 END AS niederlage_vorher,
                CASE WHEN a.s_vorher = 0.5 THEN 1 ELSE 0 END AS remis_vorher,
                CASE WHEN g.s_vorher = 0   THEN 1 ELSE 0 END AS gegner_niederlage_vorher,
-               date_diff('minute', a.zeit_vorher, a.zeit) AS pause_min,
+               -- whole minutes rounded up (19 Dec 2026): pause_min <= 5 means at most 300 seconds
+               CAST(ceil(date_diff('second', a.zeit_vorher, a.zeit) / 60.0) AS INTEGER) AS pause_min,
+               -- 1 if the previous game was against the same opponent (rematch); added 19 Dec
+               -- 2026, only for a robustness row in analyse.py
+               CASE WHEN a.gegner_vorher = a.gegner THEN 1 ELSE 0 END AS revanche,
                CASE WHEN a.farbe = 'weiss' THEN 1 ELSE 0 END AS weiss,
                -- multi-game tilt (exploratory, added 30 Nov 2026)
                a.punkte_serie,
@@ -217,6 +229,11 @@ def baue_datensatz(dateien):
                -- NULL if the rating change of the previous game is unknown (cannot be checked)
                CASE WHEN a.r_aenderung_vorher IS NULL OR a.r_vorher IS NULL THEN NULL
                     WHEN a.r = a.r_vorher + a.r_aenderung_vorher THEN 1 ELSE 0 END AS vorige_beendet,
+               -- the same check for the OPPONENT (added 19 Dec 2026, filters symmetric): 1 if the
+               -- opponent's previous game had ended when the current game started, so that the
+               -- opponent's previous result (variable d) was known; NULL if it cannot be checked
+               CASE WHEN g.r_aenderung_vorher IS NULL OR g.r_vorher IS NULL THEN NULL
+                    WHEN g.r = g.r_vorher + g.r_aenderung_vorher THEN 1 ELSE 0 END AS vorige_beendet_geg,
                -- 1 if the player or the opponent played a tournament or Swiss game in this time
                -- control during the month; analyse.py uses only games with 0 (main sample) and
                -- all rated games for the robustness row (added 30 Nov 2026)
@@ -239,7 +256,11 @@ def baue_datensatz(dateien):
           -- analyse.py so that the robustness check can include these players
           AND a.gewertet = 1
           AND a.s_vorher IS NOT NULL
-          AND ({1 if ALLE_PAUSEN else 0} = 1 OR date_diff('minute', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN})
+          -- the opponent's previous game must be known as well (added 19 Dec 2026, filters
+          -- symmetric): otherwise 'opponent lost the previous game' would be coded 0 although
+          -- the opponent's previous result is unknown (e.g. the opponent's first game of the month)
+          AND g.s_vorher IS NOT NULL
+          AND ({1 if ALLE_PAUSEN else 0} = 1 OR date_diff('second', a.zeit_vorher, a.zeit) <= {MAX_PAUSE_MIN * 60})
           -- every game only once: White or Black chosen at random (reproducibly)
           AND ((hash(a.partie) % 2 = 0) = (a.farbe = 'weiss'))
           -- random sample of the players (reproducible)
@@ -258,7 +279,10 @@ def baue_datensatz(dateien):
 
 
 if __name__ == "__main__":
-    if NUR_BAUEN:
+    if NUR_LADEN:
+        teile = lade_spalten()
+        print(f"{MONAT}: {len(teile)} Teile heruntergeladen. Datensatz NICHT gebaut (--nur-laden).")
+    elif NUR_BAUEN:
         dateien = sorted(SPALTEN_DIR.glob("*.parquet"))
         if not dateien:
             sys.exit(f"Keine heruntergeladenen Teile in {SPALTEN_DIR}.")

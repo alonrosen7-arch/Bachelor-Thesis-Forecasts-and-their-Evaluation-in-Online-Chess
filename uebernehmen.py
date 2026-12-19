@@ -6,7 +6,8 @@ After  python analyse.py <data set>  has run, this script copies
   figures/<month>/corp_*.pdf     -> ../figures/corp_*_<name>.pdf   (CORP reliability diagrams)
   tables/<month>/zahlen_zeit.tex -> ../tables/zahlen_zeit_<month>.tex (time analysis, zeit_abbildung.py)
   figures/<month>/zeit_beide.pdf -> ../figures/zeit_beide_<name>.pdf (time analysis)
-where <name> is "maerz" for 2025-03 and "april" for 2025-04 (the file names the thesis uses).
+where <name> is "maerz" for 2025-03, "april" for 2025-04 and "mai" for 2025-05 (confirmation
+month since 19 Dec 2026); these are the file names the thesis uses.
 
 The thesis prints a number with  \\Z{<month>}{<name>}  (defined in main.tex); a number that
 is missing is shown as a red marker, so nothing is silently left over.
@@ -14,6 +15,7 @@ is missing is shown as a red marker, so nothing is silently left over.
 Run:
     python uebernehmen.py 2025-03
     python uebernehmen.py 2025-04
+    python uebernehmen.py 2025-05
 """
 
 import shutil
@@ -22,7 +24,7 @@ from pathlib import Path
 
 ORDNER = Path(__file__).resolve().parent
 THESIS = ORDNER.parent
-NAMEN = {"2025-03": "maerz", "2025-04": "april"}
+NAMEN = {"2025-03": "maerz", "2025-04": "april", "2025-05": "mai"}  # May added 19 Dec 2026
 ABBILDUNGEN = ["corp_blitz", "corp_bullet", "zeit_beide"]  # zeit_beide added 17 Dec 2026
 
 if len(sys.argv) != 2 or sys.argv[1] not in NAMEN:

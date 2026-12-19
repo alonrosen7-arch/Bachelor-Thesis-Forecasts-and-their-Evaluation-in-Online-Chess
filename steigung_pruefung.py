@@ -46,7 +46,9 @@ def main():
         FROM read_parquet('{pfad.as_posix()}')
         WHERE turnier_spieler = 0 AND r >= 1000 AND r_geg >= 1000
           AND n_partien_geg >= 50 AND coalesce(vorige_beendet, 1) != 0
+          AND coalesce(vorige_beendet_geg, 1) != 0  -- opponent as well (19 Dec 2026)
           AND e_vorher_wertung IS NOT NULL  -- same games as the regressions in analyse.py
+          AND r_aenderung_vorher_geg IS NOT NULL  -- opponent's as well (19 Dec 2026)
     """).df()
     # average rating in the month per player (and for the opponent, computed from the opponents'
     # own games where they appear as 'spieler'; otherwise from the games where they are opponents)

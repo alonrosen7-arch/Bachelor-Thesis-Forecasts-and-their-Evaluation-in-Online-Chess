@@ -40,7 +40,8 @@ SCHRITTE = [
     ("E) + no tournament players", ["turnier_spieler = 0"]),
     ("F) + both ratings >= 1000", ["r >= 1000", "r_geg >= 1000"]),
     ("G) + previous game finished, lagged rating known (= main sample)",
-     ["coalesce(vorige_beendet, 1) != 0", "e_vorher_wertung IS NOT NULL"]),
+     ["coalesce(vorige_beendet, 1) != 0", "coalesce(vorige_beendet_geg, 1) != 0",
+      "e_vorher_wertung IS NOT NULL", "r_aenderung_vorher_geg IS NOT NULL"]),
 ]
 
 

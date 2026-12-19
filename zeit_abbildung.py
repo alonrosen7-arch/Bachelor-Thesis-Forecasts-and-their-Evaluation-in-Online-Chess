@@ -39,7 +39,9 @@ plt.rcParams["font.family"] = "DejaVu Sans"   # as in the other figures
 ORDNER = Path(__file__).resolve().parent
 MIN_WERTUNG = 1000
 MIN_PARTIEN = 50
-# pause windows in minutes (start to start), chosen 16 Dec 2026;
+# pause windows in minutes (start to start), chosen 16 Dec 2026; since 19 Dec 2026 pause_min is
+# the exact pause rounded UP to whole minutes, so '≤ 5 min' means at most 300 seconds and
+# '6–10 min' more than 5 and at most 10 minutes;
 # 17 Dec 2026: the first two windows merged into "≤ 5 min", because a pause of
 # at most 2 minutes in blitz mostly means a very short previous game (e.g. an early resignation)
 FENSTER = [(0, 5, "≤ 5 min"), (6, 10, "6–10 min"), (11, 30, "11–30 min"),
@@ -53,7 +55,9 @@ def lade(pfad):
         FROM read_parquet('{pfad.as_posix()}')
         WHERE turnier_spieler = 0 AND r >= {MIN_WERTUNG} AND r_geg >= {MIN_WERTUNG}
           AND n_partien_geg >= {MIN_PARTIEN} AND coalesce(vorige_beendet, 1) != 0
+          AND coalesce(vorige_beendet_geg, 1) != 0  -- opponent as well (19 Dec 2026)
           AND e_vorher_wertung IS NOT NULL
+          AND r_aenderung_vorher_geg IS NOT NULL  -- opponent's as well (19 Dec 2026)
     """).df()
     df["fenster"] = -1
     for k, (von, bis, _) in enumerate(FENSTER):

@@ -1,11 +1,15 @@
 """
 Figure: time between consecutive games and length of the sessions.
 
-Idea from Gee et al. (2026), Figure 2, with the data of this thesis (March 2025).
+Idea from Gee et al. (2026), Figure 2, with the data of this thesis (month chosen with
+--monat, default March 2025; the final figure uses the confirmation month).
 
 Data:
-  - raw columns from daten_vorbereiten.py (folder daten/spalten/2025-03)
-  - player sample from analysedaten_2025-03.parquet (same players as in the analysis)
+  - raw columns from daten_vorbereiten.py (folder daten/spalten/<month>)
+  - players of the MAIN sample from analysedaten_<month>.parquet (same filters as in
+    analyse.py; changed 19 Dec 2026, before: all players of the data set, including
+    tournament players). These players have no arena or Swiss game in the time control,
+    so all their games counted here are normal rated games.
 
 Definitions (as in the analysis):
   - rated bullet and blitz games only (without UltraBullet), without BOTs
@@ -14,7 +18,8 @@ Definitions (as in the analysis):
   - session = sequence of games with gaps of at most 30 minutes
 
 Run:
-    python sessions_abbildung.py
+    python sessions_abbildung.py                                  # March 2025
+    python sessions_abbildung.py <data folder> <out.pdf> --monat 2025-05
 Result: figures/sessions.pdf and key figures in the console
 """
 
@@ -28,10 +33,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+# month (added 19 Dec 2026): '--monat YYYY-MM', default 2025-03
+MONAT = "2025-03"
+if "--monat" in sys.argv:
+    i = sys.argv.index("--monat")
+    MONAT = sys.argv[i + 1]
+    del sys.argv[i:i + 2]
 DATEN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
 OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else DATEN / "figures" / "sessions.pdf"
-SPALTEN = DATEN / "daten" / "spalten" / "2025-03" / "*.parquet"
-ANALYSE = DATEN / "analysedaten_2025-03.parquet"
+SPALTEN = DATEN / "daten" / "spalten" / MONAT / "*.parquet"
+ANALYSE = DATEN / f"analysedaten_{MONAT}.parquet"
 MAX_PAUSE_MIN = 30
 
 
@@ -43,6 +54,10 @@ con = duckdb.connect()
 con.sql(f"""
     CREATE TABLE spieler AS
     SELECT DISTINCT spieler, tempo FROM read_parquet('{pfad(ANALYSE)}')
+    WHERE turnier_spieler = 0 AND r >= 1000 AND r_geg >= 1000 AND n_partien_geg >= 50
+      AND coalesce(vorige_beendet, 1) != 0 AND coalesce(vorige_beendet_geg, 1) != 0
+      AND e_vorher_wertung IS NOT NULL
+          AND r_aenderung_vorher_geg IS NOT NULL  -- opponent's as well (19 Dec 2026)
 """)
 con.sql(f"""
     CREATE TABLE lang AS
@@ -50,8 +65,9 @@ con.sql(f"""
         SELECT White, Black, UTCDate + UTCTime AS zeit,
                CASE WHEN Event ILIKE '%Bullet%' THEN 'Bullet' ELSE 'Blitz' END AS tempo
         FROM read_parquet('{pfad(SPALTEN)}')
-        WHERE Event ILIKE 'Rated%'
-          AND Event NOT ILIKE '%UltraBullet%'   -- own rating, as in daten_vorbereiten.py
+        -- normal rated games only (no arena, no Swiss; changed 19 Dec 2026); UltraBullet is
+        -- not included in these two event names
+        WHERE Event IN ('Rated Blitz game', 'Rated Bullet game')
           AND Result IN ('1-0', '0-1', '1/2-1/2')
           AND coalesce(WhiteTitle, '') <> 'BOT' AND coalesce(BlackTitle, '') <> 'BOT'
     )
@@ -80,7 +96,7 @@ con.sql(f"""
     FROM n GROUP BY 1, 2, 3
 """)
 
-print("Kennzahlen (Spieler der Analysestichprobe, alle ihre Partien im Maerz 2025):")
+print(f"Kennzahlen (Spieler der Hauptstichprobe, alle ihre Partien im Monat {MONAT}):")
 print(con.sql(f"""
     SELECT tempo,
            COUNT(*) AS abstaende,

@@ -140,11 +140,11 @@ def lade_daten():
         # control during the month, as required for the player (added 4 Dec 2026)
         haupt = (df["turnier_spieler"] == 0) & (df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)
         for tempo, d in df[haupt].groupby("tempo"):
-            anteil = 100 * (1 - (d["n_partien_geg"] >= MIN_PARTIEN).mean())
+            anteil = 100 * (1 - (d["n_partien_geg"].fillna(0) >= MIN_PARTIEN).mean())
             z(f"desc-{tempo.lower()}-oppinactive-pct", anteil, "f1")
             print(f"{tempo}: Gegner mit weniger als {MIN_PARTIEN} Partien im Monat: "
                   f"{anteil:.2f} % der Partien der Hauptstichprobe, entfernt.")
-        df = df[df["n_partien_geg"] >= MIN_PARTIEN].copy()
+        df = df[df["n_partien_geg"].fillna(0) >= MIN_PARTIEN].copy()  # unknown counts as inactive
     else:
         print("Hinweis: Spalte 'n_partien_geg' fehlt (alter Datensatz); Gegner nicht auf Aktivitaet geprueft.")
     if "vorige_beendet" in df.columns:
@@ -152,15 +152,47 @@ def lade_daten():
         # share reported for the main sample (no tournament players, both ratings >= floor)
         haupt = (df["turnier_spieler"] == 0) & (df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)
         for tempo, d in df[haupt].groupby("tempo"):
-            anteil = 100 * (1 - d["vorige_beendet"].mean())
+            # explicit NA handling (19 Dec 2026): the column is a nullable integer (pd.NA), and
+            # pandas treats NA in a boolean mask as False, so unknown values are made explicit
+            anteil = 100 * (d["vorige_beendet"].fillna(1) == 0).mean()
             z(f"desc-{tempo.lower()}-unfinished-pct", anteil, "f1")
             print(f"{tempo}: vorige Partie beim Start nicht beendet (Wertung passt nicht): "
                   f"{anteil:.2f} % der Partien der Hauptstichprobe, entfernt.")
-        # games that cannot be checked (rating change unknown, NaN) stay; they are dropped later
-        # wherever the lagged-rating forecast is needed (as before)
-        df = df[df["vorige_beendet"] != 0].copy()
+        # games that cannot be checked (rating change unknown, NA) stay in this step, as with
+        # coalesce(vorige_beendet, 1) != 0 in the other scripts; they are removed below
+        # (rating change known for both players). Note 19 Dec 2026: with pandas 3 and duckdb 2
+        # the column is a nullable integer, and 'df["vorige_beendet"] != 0' silently DROPPED the
+        # NA rows; hence fillna(1).
+        df = df[df["vorige_beendet"].fillna(1) != 0].copy()
     else:
         print("Hinweis: Spalte 'vorige_beendet' fehlt (alter Datensatz); keine Pruefung der Reihenfolge.")
+    if "vorige_beendet_geg" in df.columns:
+        # the same check for the opponent (added 19 Dec 2026, filters symmetric): the opponent's
+        # previous game must have ended before the current game started; share reported for the
+        # main sample after the player's check; games that cannot be checked (NaN) stay
+        haupt = (df["turnier_spieler"] == 0) & (df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)
+        for tempo, d in df[haupt].groupby("tempo"):
+            anteil = 100 * (d["vorige_beendet_geg"].fillna(1) == 0).mean()
+            z(f"desc-{tempo.lower()}-oppunfinished-pct", anteil, "f1")
+            print(f"{tempo}: vorige Partie des Gegners beim Start nicht beendet: "
+                  f"{anteil:.2f} % der Partien der Hauptstichprobe, entfernt.")
+        df = df[df["vorige_beendet_geg"].fillna(1) != 0].copy()  # NA stays here (see above)
+    else:
+        print("Hinweis: Spalte 'vorige_beendet_geg' fehlt (alter Datensatz); Gegner nicht auf Reihenfolge geprueft.")
+    if "r_aenderung_vorher_geg" in df.columns:
+        # rating change of the previous game known for BOTH players (added 19 Dec 2026, filters
+        # symmetric). Player: needed for the lagged-rating forecast (before 19 Dec these games
+        # were only dropped where that forecast was used). Opponent: needed to check whether the
+        # opponent's previous game had ended (vorige_beendet_geg). Since then all tables use the
+        # same games.
+        bekannt = df["e_vorher_wertung"].notna() & df["r_aenderung_vorher_geg"].notna()
+        haupt = (df["turnier_spieler"] == 0) & (df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)
+        for tempo, d in df[haupt].groupby("tempo"):
+            anteil = 100 * (1 - bekannt[d.index].mean())
+            z(f"desc-{tempo.lower()}-nochange-pct", anteil, "f1")
+            print(f"{tempo}: Wertungsaenderung der vorigen Partie (Spieler oder Gegner) unbekannt: "
+                  f"{anteil:.2f} % der Partien der Hauptstichprobe, entfernt.")
+        df = df[bekannt].copy()
     df["u"] = df["s"] - df["e"]  # surprise: result minus forecast
     df["vorige"] = np.select(
         [df["niederlage_vorher"] == 1, df["remis_vorher"] == 1], ["Niederlage", "Remis"], "Sieg"
@@ -542,6 +574,7 @@ def filtere_wertung(df, zahl=True):
 # 5. Robustness
 # ---------------------------------------------------------------------------
 ROB_KURZ = {"Main sample": "main", "Without draws": "nodraws", "Rating change": "change",
+            "Without rematches": "norematch",
             "Incl. low ratings": "lowratings", "Incl. tournament players": "tournament"}
 
 
@@ -562,6 +595,16 @@ def robustheit(df_alle, df_haupt, df_turnier=None):
     varianten = {"Main sample": df_haupt,
                  "Without draws": df_haupt[df_haupt["s"] != 0.5],
                  f"Rating change <= {MAX_AENDERUNG}": df_haupt[ruhig]}
+    if "revanche" in df_haupt.columns:
+        # Rematches (added 19 Dec 2026): if the previous game was against the same opponent,
+        # the player's and the opponent's previous results are the same game, and the
+        # opponent's current rating also contains the rating change of that game, which the
+        # lagged-rating forecast does not remove. This row drops these games.
+        varianten["Without rematches"] = df_haupt[df_haupt["revanche"] == 0]
+        for tempo, d in df_haupt.dropna(subset=["e_vorher_wertung"]).groupby("tempo"):
+            z(f"rob-{tempo.lower()}-rematch-pct", 100 * d["revanche"].mean(), "f0")
+            print(f"{tempo}: Revanchen (gleicher Gegner wie in der vorigen Partie): "
+                  f"{100 * d['revanche'].mean():.1f} % der Partien")
     if MIN_WERTUNG is not None:
         varianten["Incl. low ratings"] = df_alle
     if df_turnier is not None:
