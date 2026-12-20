@@ -45,7 +45,8 @@ FIG = ORDNER / "figures"
 TAB = ORDNER / "tables"
 
 # Optional: additional column with player fixed effects (for comparison only).
-# Note: simulations show that fixed effects do NOT remove regression to the mean.
+# Note: fixed effects do NOT remove regression to the mean (earlier Monte Carlo study, not part
+# of the thesis; removed from the repository on 20 Dec 2026).
 MIT_FIXED_EFFECTS = False
 
 # Lower limit for the rating (both players). None = no limit.
@@ -596,7 +597,8 @@ def robustheit(df_alle, df_haupt, df_turnier=None):
                  "Without draws": df_haupt[df_haupt["s"] != 0.5],
                  f"Rating change <= {MAX_AENDERUNG}": df_haupt[ruhig]}
     if "revanche" in df_haupt.columns:
-        # Rematches (added 19 Dec 2026): if the previous game was against the same opponent,
+        # Rematches (added 19 Dec 2026; since 20 Dec 2026 symmetric: the player's OR the
+        # opponent's previous game was against the other one): if the previous game was against the same opponent,
         # the player's and the opponent's previous results are the same game, and the
         # opponent's current rating also contains the rating change of that game, which the
         # lagged-rating forecast does not remove. This row drops these games.

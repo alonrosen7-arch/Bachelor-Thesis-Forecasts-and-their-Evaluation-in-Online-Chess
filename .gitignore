@@ -9,9 +9,6 @@ tables/
 # Secrets: the Hugging Face token is only ever passed as an environment variable
 .env
 
-# Old helper script, not needed for any number in the thesis
-farbe_check.py
-
 # Python
 __pycache__/
 *.pyc

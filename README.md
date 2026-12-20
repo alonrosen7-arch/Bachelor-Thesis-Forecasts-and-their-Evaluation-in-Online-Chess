@@ -51,7 +51,7 @@ Appendix E.2 of the thesis.
 | previous game started at most 30 minutes (1800 seconds) before the current game | yes | no | `daten_vorbereiten.py`; the opponent's previous result is only a control variable |
 
 Robustness rows in `analyse.py`: without draws; rating change <= 15 for both players
-(leaves out new accounts); without rematches (previous game against the same opponent,
+(leaves out new accounts); without rematches (previous game of the player or of the opponent against each other,
 column `revanche`); including ratings below 1000; including tournament players.
 
 ## Reproducing the results
@@ -75,9 +75,7 @@ Run the scripts from this folder, in this order.
 
 `corp.py` is a helper module (CORP reliability diagrams and the CORP decomposition of the
 Brier score, Dimitriadis, Gneiting and Jordan 2021) used by `analyse.py`; it is not run on
-its own. `farbe_check.py` is a check of the colour assignment during development.
-`simulation.py` (a Monte Carlo study) belonged to an earlier draft and is not used in the
-thesis.
+its own.
 
 Besides the two tests fixed in advance, `analyse.py` reports: the position of the player's
 average rating in the month between the current and the lagged rating (section 6), an

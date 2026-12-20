@@ -213,8 +213,11 @@ def baue_datensatz(dateien):
                -- whole minutes rounded up (19 Dec 2026): pause_min <= 5 means at most 300 seconds
                CAST(ceil(date_diff('second', a.zeit_vorher, a.zeit) / 60.0) AS INTEGER) AS pause_min,
                -- 1 if the previous game was against the same opponent (rematch); added 19 Dec
-               -- 2026, only for a robustness row in analyse.py
-               CASE WHEN a.gegner_vorher = a.gegner THEN 1 ELSE 0 END AS revanche,
+               -- 2026, only for a robustness row in analyse.py. Symmetric since 20 Dec 2026: also
+               -- 1 if the OPPONENT's previous game was against the player (the player may have
+               -- played someone else in between)
+               CASE WHEN a.gegner_vorher = a.gegner OR g.gegner_vorher = a.spieler
+                    THEN 1 ELSE 0 END AS revanche,
                CASE WHEN a.farbe = 'weiss' THEN 1 ELSE 0 END AS weiss,
                -- multi-game tilt (exploratory, added 30 Nov 2026)
                a.punkte_serie,
