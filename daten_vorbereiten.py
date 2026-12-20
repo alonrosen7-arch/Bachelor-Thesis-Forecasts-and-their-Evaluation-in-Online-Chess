@@ -182,7 +182,11 @@ def baue_datensatz(dateien):
                LAG(r_aenderung) OVER w AS r_aenderung_vorher,
                LAG(r)           OVER w AS r_vorher,
                LAG(gegner)      OVER w AS gegner_vorher,
-               COUNT(*) OVER (PARTITION BY spieler, tempo) AS n_partien,
+               -- number of RATED games (normal and arena) in the time control in the month;
+               -- since 20 Dec 2026 without Swiss games (before: COUNT(*), i.e. Swiss games were
+               -- counted as well; this only affected the robustness row with tournament
+               -- players, since the main sample has no players with arena or Swiss games)
+               SUM(gewertet) OVER (PARTITION BY spieler, tempo) AS n_partien,
                SUM(1 - normal) OVER (PARTITION BY spieler, tempo) AS n_turnier,
                AVG(s)   OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS punkte_serie,
                COUNT(s) OVER (w ROWS BETWEEN {SERIE + 1} PRECEDING AND 2 PRECEDING) AS n_serie,
@@ -198,6 +202,11 @@ def baue_datensatz(dateien):
         -- without it the order (and so the previous game) could differ between runs
         WINDOW w AS (PARTITION BY spieler, tempo ORDER BY zeit, partie)
     """)
+    # Check (added 20 Dec 2026, peer review): every game must appear exactly twice in 'lang'
+    # (once per player); otherwise the opponent's row could be missing or duplicated
+    n_falsch = con.sql("SELECT COUNT(*) FROM (SELECT partie FROM lang GROUP BY partie "
+                       "HAVING COUNT(*) <> 2)").fetchall()[0][0]
+    print(f"Kontrolle: Partien, die nicht genau zweimal vorkommen: {n_falsch:,}")
     con.sql("DROP TABLE lang")
 
     con.sql(f"""
@@ -271,6 +280,17 @@ def baue_datensatz(dateien):
           AND hash(a.spieler || 'stichprobe') % 100 < {STICHPROBE_START + STICHPROBE_PROZENT}
     """)
 
+    # Checks (added 20 Dec 2026, peer review); they only print, they do not change the data.
+    # Expected: 0 in every line (the analysis drops games without an opponent match through
+    # the opponent filters; games with the same start time as the previous game are checked
+    # again for the main sample in analyse.py)
+    k = con.sql("""
+        SELECT COUNT(*) - COUNT(DISTINCT partie)               AS doppelte_partien,
+               SUM(CASE WHEN spieler = gegner THEN 1 ELSE 0 END) AS gegen_sich_selbst,
+               SUM(CASE WHEN n_partien_geg IS NULL THEN 1 ELSE 0 END) AS ohne_gegnerzeile,
+               SUM(CASE WHEN pause_min = 0 THEN 1 ELSE 0 END)   AS gleiche_startzeit
+        FROM auswertung""").df().iloc[0]
+    print("Kontrolle: " + ", ".join(f"{name} = {int(wert):,}" for name, wert in k.items()))
     con.sql(f"COPY auswertung TO '{pfad(OUT)}' (FORMAT parquet)")
     n = con.sql("SELECT COUNT(*) FROM auswertung").fetchall()[0][0]
     print(f"\nFertig: {n:,} Partien gespeichert in {OUT.name}")

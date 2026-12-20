@@ -30,7 +30,7 @@ ORDNER = Path(__file__).resolve().parent
 
 def steigung(d, prognose="e"):
     X = sm.add_constant(d[[prognose]])
-    m = sm.OLS(d["s"], X).fit(cov_type="cluster", cov_kwds={"groups": pd.factorize(d["spieler"])[0]})
+    m = sm.OLS(d["s"], X).fit(cov_type="cluster", cov_kwds={"groups": np.column_stack([pd.factorize(d["spieler"])[0], pd.factorize(d["gegner"])[0]])})
     return m.params[prognose], m.bse[prognose], len(d)
 
 

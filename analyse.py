@@ -194,6 +194,14 @@ def lade_daten():
             print(f"{tempo}: Wertungsaenderung der vorigen Partie (Spieler oder Gegner) unbekannt: "
                   f"{anteil:.2f} % der Partien der Hauptstichprobe, entfernt.")
         df = df[bekannt].copy()
+    # Check (added 20 Dec 2026, peer review): previous game with the same start time as the
+    # current game (order of the two games unknown). Expected: 0 in the main sample, because
+    # the check 'previous game had ended' removes them; only printed, nothing is dropped.
+    haupt = (df["turnier_spieler"] == 0) & (df["r"] >= MIN_WERTUNG) & (df["r_geg"] >= MIN_WERTUNG)
+    for tempo, d in df[haupt].groupby("tempo"):
+        n0 = int((d["pause_min"] == 0).sum())
+        z(f"desc-{tempo.lower()}-sametime", n0, "int")
+        print(f"{tempo}: Kontrolle vorige Partie mit gleicher Startzeit (Hauptstichprobe): {n0:,}")
     df["u"] = df["s"] - df["e"]  # surprise: result minus forecast
     df["vorige"] = np.select(
         [df["niederlage_vorher"] == 1, df["remis_vorher"] == 1], ["Niederlage", "Remis"], "Sieg"
@@ -327,7 +335,7 @@ def brier_test(df):
 
     Per game: d = (S - E_pre)^2 - (S - E)^2. The mean of d is the difference of the
     Brier scores. The test of mean(d) = 0 is a regression of d on a constant, with
-    standard errors clustered by player (as in the regressions).
+    standard errors clustered by player and opponent (as in the regressions).
     d > 0 means: the current rating gives the better forecast.
     """
     print("\n=== 2b. Test: Brier(Lagged) - Brier(aktuell) = 0 ===")
@@ -337,7 +345,7 @@ def brier_test(df):
         for gruppe in ["alle", "Niederlage", "Sieg"]:
             dd = d if gruppe == "alle" else d[d["vorige"] == gruppe]
             diff = (dd["s"] - dd["e_vorher_wertung"]) ** 2 - (dd["s"] - dd["e"]) ** 2
-            g = pd.factorize(dd["spieler"])[0]
+            g = cluster_gruppen(dd)
             m = ols_cluster(diff.to_numpy(), np.ones((len(dd), 1)), g)
             zeilen.append({"tempo": tempo, "vorige Partie": gruppe, "Partien": len(dd),
                            "Differenz": m.params[0], "SE": m.bse[0], "t": m.tvalues[0],
@@ -360,11 +368,11 @@ def brier_test(df):
 # ---------------------------------------------------------------------------
 def mincer_zarnowitz(df):
     """Classical calibration test: regression of the result on the forecast ONLY.
-    Calibrated means a = 0 and b = 1. Standard errors clustered by player."""
+    Calibrated means a = 0 and b = 1. Standard errors clustered by player and opponent."""
     print("\n=== 3. Einfache Mincer-Zarnowitz-Regression S = a + b E (Kalibrierung) ===")
     for tempo, d in df.groupby("tempo"):
         d = d.dropna(subset=["e_vorher_wertung"])  # the same games as in the regressions
-        m = ols_cluster(d["s"], sm.add_constant(d[["e"]]), pd.factorize(d["spieler"])[0])
+        m = ols_cluster(d["s"], sm.add_constant(d[["e"]]), cluster_gruppen(d))
         f = m.f_test("const = 0, e = 1")
         print(f"{tempo:6s} a = {m.params['const']:.4f} (SE {m.bse['const']:.4f}), "
               f"b = {m.params['e']:.4f} (SE {m.bse['e']:.4f}), "
@@ -390,12 +398,21 @@ def ols_cluster(y, X, gruppen):
     return sm.OLS(y, X).fit(cov_type="cluster", cov_kwds={"groups": gruppen})
 
 
+def cluster_gruppen(d):
+    """Clusters for the standard errors: player AND opponent (two-way, Cameron, Gelbach and
+    Miller 2011), as in Tubul and Heller (2026), who cluster by the White and the Black
+    player. Decided 20 Dec 2026 for ALL clustered standard errors (before: player only, and
+    two-way only as a robustness check). The same opponent appears in many games of
+    different players, so the errors may be correlated within an opponent as well."""
+    return np.column_stack([pd.factorize(d["spieler"])[0], pd.factorize(d["gegner"])[0]])
+
+
 def regressionen(df):
-    print("\n=== 4. Regressionen (Standardfehler nach Spieler geclustert) ===")
+    print("\n=== 4. Regressionen (Standardfehler nach Spieler und Gegner geclustert) ===")
     for tempo, d in df.groupby("tempo"):
         # estimate both models on the same games (only games with a known rating change)
         d = d.dropna(subset=["e_vorher_wertung"]).copy()
-        gruppen = pd.factorize(d["spieler"])[0]
+        gruppen = cluster_gruppen(d)
         modelle = {}
 
         # (1) naive: extended Mincer-Zarnowitz regression with the current rating
@@ -424,7 +441,7 @@ def regressionen(df):
             print(f"{name:22s} Koeffizient 'Niederlage vorher' = {c:+.4f} (SE {se:.4f}, p = {m.pvalues['niederlage_vorher']:.4f})")
         print(f"Mincer-Zarnowitz-Test a=0, b=1 in (1): F = {float(mz.fvalue):.2f}, p = {float(mz.pvalue):.4f}")
 
-        # Main tests according to the test plan (TESTPLAN_2025-04.md), both in model (1),
+        # Main tests according to the test plan (TESTPLAN_2025-05.md), both in model (1),
         # each at level 0.025:
         #   H1: c = c2 = 0 (previous loss AND previous draw have no influence), F-test
         #   H2: c >= 0 against c < 0, one-sided test of the coefficient of the loss.
@@ -482,28 +499,8 @@ def regressionen(df):
         z(f"{k}-gap", m1.params["niederlage_vorher"] - m2.params["niederlage_vorher"])
         z(f"{k}-white-points", m1.params["weiss"] / je_punkt, "f0")
 
-        # Robustness (added 4 Dec 2026): standard errors clustered by player AND by opponent
-        # (two-way, Cameron, Gelbach and Miller 2011), because the same opponent appears in
-        # many games. Coefficients are unchanged; only the standard errors, the tests of H1
-        # and H2 differ. Needs the column 'gegner' (data sets built from 4 Dec 2026).
-        if "gegner" in d.columns:
-            zweiweg = np.column_stack([gruppen, pd.factorize(d["gegner"])[0]])
-            print("Robustheit: Standardfehler zweifach geclustert (Spieler und Gegner):")
-            for nr, X in [("1", X1), ("2", X2)]:
-                mw = ols_cluster(d["s"], X, zweiweg)
-                se1 = (m1 if nr == "1" else m2).bse["niederlage_vorher"]
-                se2 = mw.bse["niederlage_vorher"]
-                t2 = mw.tvalues["niederlage_vorher"]
-                h1w = mw.f_test("niederlage_vorher = 0, remis_vorher = 0")
-                print(f"  ({nr}) c = {mw.params['niederlage_vorher']:+.4f}, SE {se2:.4f} "
-                      f"(nur Spieler: {se1:.4f}, Faktor {se2 / se1:.2f}), H2 t = {t2:.2f}, "
-                      f"H1 F = {float(h1w.fvalue):.2f}, p = {float(h1w.pvalue):.4g}")
-                z(f"{k}-{nr}-loss-se-twoway", se2)
-                z(f"{k}-{nr}-se-ratio-twoway", se2 / se1, "f2")
-                z(f"{k}-{nr}-h2-t-twoway", t2, "f1")
-                z(f"{k}-{nr}-h1-f-twoway", float(h1w.fvalue), "f1")
-        else:
-            print("Hinweis: Spalte 'gegner' fehlt (alter Datensatz); kein zweifaches Clustern.")
+        # (Until 20 Dec 2026 a robustness block here repeated the tests with two-way clustering;
+        # since then all standard errors are two-way, so the block was removed.)
 
         schreibe_regressionstabelle(modelle, tempo, d["spieler"].nunique())
 
@@ -538,7 +535,7 @@ def schreibe_regressionstabelle(modelle, tempo, n_spieler):
           "Observations & " + " & ".join(f"{int(m.nobs):,}" for m in modelle.values()) + r" \\",
           f"Players & " + " & ".join(f"{n_spieler:,}" for _ in namen) + r" \\",
           r"\bottomrule", r"\end{tabular}", r"\medskip",
-          r"\footnotesize Standard errors clustered by player in parentheses. "
+          r"\footnotesize Standard errors clustered by player and opponent in parentheses. "
           r"$^{*}p<0.1$, $^{**}p<0.05$, $^{***}p<0.01$.",
           r"\end{table}"]
     (TAB / f"regression_{tempo.lower()}.tex").write_text("\n".join(z), encoding="utf-8")
@@ -617,7 +614,7 @@ def robustheit(df_alle, df_haupt, df_turnier=None):
     for name, dv in varianten.items():
         for tempo, d in dv.groupby("tempo"):
             d = d.dropna(subset=["e_vorher_wertung"])
-            g = pd.factorize(d["spieler"])[0]
+            g = cluster_gruppen(d)
             m1 = ols_cluster(d["s"], sm.add_constant(d[X_VARS]), g)
             m2 = ols_cluster(d["s"], sm.add_constant(d[["e_vorher_wertung"] + X_VARS[1:]]), g)
             k = f"rob-{tempo.lower()}-{ROB_KURZ[name.split(' <=')[0]]}"
@@ -738,7 +735,7 @@ def mehrere_partien(df):
     zeilen = []
     for tempo, d in df.groupby("tempo"):
         d = d[d["serie_ok"] == 1].dropna(subset=["e_vorher_wertung", "e_vor_serie", "punkte_serie"])
-        g = pd.factorize(d["spieler"])[0]
+        g = cluster_gruppen(d)
         andere = ["niederlage_vorher", "remis_vorher", "punkte_serie", "gegner_niederlage_vorher", "weiss"]
         m1 = ols_cluster(d["s"], sm.add_constant(d[["e"] + andere]), g)
         m2 = ols_cluster(d["s"], sm.add_constant(d[["e_vor_serie"] + andere]), g)
@@ -780,7 +777,7 @@ def rekalibriert(df):
     zeilen = []
     for tempo, d in df.groupby("tempo"):
         d = d.dropna(subset=["e_vorher_wertung"]).copy()
-        g = pd.factorize(d["spieler"])[0]
+        g = cluster_gruppen(d)
         for name, spalte in [("Naive", "e"), ("Lagged rating", "e_vorher_wertung")]:
             _, _, _, e_hat = corp_kurve(d[spalte], d["s"])
             y = d["s"] - e_hat

@@ -10,7 +10,7 @@ Data: the data set WITHOUT the 30-minute limit,
 Same main-sample filters as analyse.py (no tournament players, both ratings >= 1000,
 opponent with >= 50 games, previous game finished, rating change of the previous game known).
 
-Model (per time control and per forecast, standard errors clustered by player):
+Model (per time control and per forecast, standard errors clustered by player and opponent):
     S = a + b E + sum_k g_k Window_k + sum_k c_k (Loss x Window_k)
           + c2 Draw + d OppLoss + f White + u
 c_k is the effect of a loss (vs. a win) in pause window k; Window_k (k > 1) are dummies
@@ -50,7 +50,7 @@ FENSTER = [(0, 5, "≤ 5 min"), (6, 10, "6–10 min"), (11, 30, "11–30 min"),
 
 def lade(pfad):
     df = duckdb.sql(f"""
-        SELECT tempo, spieler, s, e, e_vorher_wertung, niederlage_vorher, remis_vorher,
+        SELECT tempo, spieler, gegner, s, e, e_vorher_wertung, niederlage_vorher, remis_vorher,
                gegner_niederlage_vorher, weiss, pause_min
         FROM read_parquet('{pfad.as_posix()}')
         WHERE turnier_spieler = 0 AND r >= {MIN_WERTUNG} AND r_geg >= {MIN_WERTUNG}
@@ -75,7 +75,7 @@ def schaetze(d, prognose):
     X["opploss"] = d["gegner_niederlage_vorher"]
     X["weiss"] = d["weiss"]
     X = sm.add_constant(X)
-    m = sm.OLS(d["s"], X).fit(cov_type="cluster", cov_kwds={"groups": pd.factorize(d["spieler"])[0]})
+    m = sm.OLS(d["s"], X).fit(cov_type="cluster", cov_kwds={"groups": np.column_stack([pd.factorize(d["spieler"])[0], pd.factorize(d["gegner"])[0]])})
     return m
 
 

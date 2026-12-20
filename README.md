@@ -54,6 +54,9 @@ Robustness rows in `analyse.py`: without draws; rating change <= 15 for both pla
 (leaves out new accounts); without rematches (previous game of the player or of the opponent against each other,
 column `revanche`); including ratings below 1000; including tournament players.
 
+All standard errors are clustered by player and by opponent (two-way clustering, as in
+Tubul and Heller 2026; decided 20 Dec 2026).
+
 ## Reproducing the results
 
 Run the scripts from this folder, in this order.
