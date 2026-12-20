@@ -605,7 +605,7 @@ def robustheit(df_alle, df_haupt, df_turnier=None):
         varianten["Without rematches"] = df_haupt[df_haupt["revanche"] == 0]
         for tempo, d in df_haupt.dropna(subset=["e_vorher_wertung"]).groupby("tempo"):
             z(f"rob-{tempo.lower()}-rematch-pct", 100 * d["revanche"].mean(), "f0")
-            print(f"{tempo}: Revanchen (gleicher Gegner wie in der vorigen Partie): "
+            print(f"{tempo}: Revanchen (vorige Partie von Spieler oder Gegner gegeneinander): "
                   f"{100 * d['revanche'].mean():.1f} % der Partien")
     if MIN_WERTUNG is not None:
         varianten["Incl. low ratings"] = df_alle
