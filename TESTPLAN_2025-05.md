@@ -198,13 +198,23 @@ downloaded, but before any May file was opened.
 (Filled in after the run.)
 
 - Raw columns of May downloaded (`--nur-laden`): 19 Dec 2026, 13:16-14:48; 67 of 67 part files, no unfinished `.tmp` files (3.1 GB, only the columns and Bullet/Blitz games). The files were not opened.
-- Freeze (commit, tag `bestaetigung-2025-05`, push): [date, time, commit]
-- Data set built: [date, time; games blitz / bullet; overlap check]
-- `analyse.py` run: [date, time]
-- Software: [Python version; package versions as in `requirements.txt`: duckdb, pandas,
-  numpy, scipy, statsmodels]
+- Freeze (commit, tag `bestaetigung-2025-05`, push): 21 Dec 2026, 11:30 (commit
+  `ead4905c700a8ddb60fcb258c89c68132d5e5c97`), pushed to GitHub before the May data set was built.
+- Data set built: 21 Dec 2026, 11:31-11:53 (main data set: 5,283,054 games before the
+  filters of `analyse.py`; main sample 1,466,507 blitz / 1,444,565 bullet games), data set
+  without the 30-minute limit 11:53-12:11 (6,989,101 games). Overlap check: 0 players of
+  March and 0 players of April in the May sample.
+- `analyse.py` run: once, 21 Dec 2026, 12:11-12:15, with the frozen code (no difference
+  to the tag); complete output in `tables/ausgabe_2025-05.txt` (copied to the thesis
+  project). Result: H1 and H2 rejected in blitz and in bullet (blitz: F = 54.77,
+  p = 1.8e-24; t = -10.23, p = 7.2e-25; bullet: F = 21.64, p = 4.1e-10; t = -5.18,
+  p = 1.1e-07).
+- Software: Python 3.13.14; duckdb 2.0.0, pandas 3.1.0, numpy 2.5.4, scipy 1.18.1,
+  statsmodels 0.15.0 (as in `requirements.txt`).
 - Raw data: Hugging Face `Lichess/standard-chess-games`, revision
   `de4e636eddf568a9394cc01fb0b9e1da04a6babf` (checked on 21 Dec 2026: newest version, last
   change of the data set 16 Oct 2025, of the May files 11 Jun 2025; stored in
   `daten/spalten/2025-05/REVISION.txt`)
-- Checks of the build: [values printed by `daten_vorbereiten.py` and `analyse.py`]
+- Checks of the build: games not exactly twice 0, duplicate games 0, games against oneself
+  0, games without the opponent's row 0 (both data sets); previous game with the same start
+  time: 7 in the whole data set, 0 in the main sample (blitz and bullet).
