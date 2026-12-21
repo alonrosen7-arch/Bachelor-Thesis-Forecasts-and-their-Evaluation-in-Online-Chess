@@ -24,6 +24,14 @@ $env:HF_TOKEN = "hf_..."
 
 Downloaded data are not stored in the repository (several hundred MB per month).
 
+**Exact version of the data.** By default the newest version of the Hugging Face data set
+is used. The thesis used the version (revision)
+`de4e636eddf568a9394cc01fb0b9e1da04a6babf` (the data set has not changed since
+16 Oct 2025; the files of March and May 2025 not since June 2025). To download exactly
+this version, add `--revision de4e636eddf568a9394cc01fb0b9e1da04a6babf` to the commands
+of steps 1 and 2. The version used is printed and stored in
+`daten/spalten/<month>/REVISION.txt`.
+
 ## Setup
 
 Python 3.13 with the packages in `requirements.txt`:
@@ -69,10 +77,10 @@ Run the scripts from this folder, in this order.
 | 4 | `python analyse.py analysedaten_2025-03.parquet` | descriptive statistics, Brier scores, CORP diagrams, regressions, robustness checks for March, all numbers as `tables/2025-03/zahlen.tex` | App. D |
 | 5 | `python analyse.py analysedaten_2025-05.parquet` | the same for May, including the two confirmatory tests (`TESTPLAN_2025-05.md`) | Ch. 3, 5, App. C, E |
 | 6 | `python zeit_abbildung.py analysedaten_2025-05_alle_pausen.parquet` | effect of a loss by time since the start of the previous game (pause windows) | Ch. 5 |
-| 7 | `python uebernehmen.py 2025-03` and `python uebernehmen.py 2025-05` | copies the numbers, the CORP diagrams and the time figure into the thesis | all chapters |
+| 7 | `python uebernehmen.py 2025-03` and `python uebernehmen.py 2025-05` (after steps 8-10) | **thesis helper, not part of the analysis:** copies the numbers and figures into the author's thesis files; only works inside the thesis project | all chapters |
 | 8 | `python konstante_abbildung.py analysedaten_2025-03.parquet` | re-estimated Elo scale constant | App. B |
 | 9 | `python elo_kurve_abbildung.py analysedaten_2025-03.parquet` | Elo curve against the actual mean score by rating difference | App. B |
-| 10 | `python sessions_abbildung.py <data folder> ../figures/sessions.pdf --monat 2025-05` | time between games and session lengths (players of the main sample) | App. E.1 |
+| 10 | `python sessions_abbildung.py . --monat 2025-05` (`.` = this folder, where the data are) | time between games and session lengths (players of the main sample) | App. E.1 |
 | 11 | `python steigung_pruefung.py analysedaten_2025-05.parquet` | slope b of the simple Mincer-Zarnowitz regression for other forecasts and subgroups (why the forecast is too extreme) | Ch. 5 |
 | 12 | `python filter_steigung.py analysedaten_2025-05.parquet` | slope b for all normal rated games of the month and with the filters of the main sample added one at a time | Ch. 5 |
 
@@ -87,14 +95,36 @@ exploratory regression with the mean score in the five games before the previous
 
 Step 1 downloads only the needed columns and can be restarted if it is interrupted;
 finished parts are skipped. All random choices (side per game, 10 % player sample) are
-fixed, so every number in the thesis can be reproduced exactly.
+fixed, so every number in the thesis can be reproduced exactly with the same data version
+and the package versions in `requirements.txt` (the random draws use the hash function of
+DuckDB, which may differ between DuckDB versions).
+
+All outputs are written into this folder: data sets as `analysedaten_<month>.parquet`, raw
+columns in `daten/`, tables in `tables/<month>/` and figures in `figures/<month>/` (none of
+them is stored in the repository).
+
+## Frozen code
+
+The code of the confirmatory analysis was frozen with the tag `bestaetigung-2025-05`
+before the May data set was built (`TESTPLAN_2025-05.md`). Frozen are the analysis
+scripts: `daten_vorbereiten.py`, `analyse.py`, `corp.py`, `zeit_abbildung.py`,
+`konstante_abbildung.py`, `elo_kurve_abbildung.py`, `sessions_abbildung.py`,
+`steigung_pruefung.py`, `filter_steigung.py` and `requirements.txt`. Not frozen are this
+README, `uebernehmen.py` (thesis helper) and the execution record in the test plan. Whether
+the frozen files were changed after the tag can be checked with
+
+```bash
+git diff bestaetigung-2025-05 -- daten_vorbereiten.py analyse.py corp.py zeit_abbildung.py konstante_abbildung.py elo_kurve_abbildung.py sessions_abbildung.py steigung_pruefung.py filter_steigung.py requirements.txt
+```
+
+(no output = unchanged).
 
 ## Exploration and confirmation
 
 All specifications were developed on March 2025 and April 2025. The hypothesis tests are
 run once on May 2025, which is analysed only after the specification was fixed in
-`TESTPLAN_2025-05.md` (committed before the May data were downloaded; see the thesis,
-Section 3.3).
+`TESTPLAN_2025-05.md` (committed and tagged before the May data set was built; the raw
+columns of May were downloaded before, but not opened; see the thesis, Section 3.3).
 
 The samples contain different players. Every user name is assigned by a hash to one of
 100 groups: March uses groups 0-9 (the default), April 10-19 and May 20-29 (the last

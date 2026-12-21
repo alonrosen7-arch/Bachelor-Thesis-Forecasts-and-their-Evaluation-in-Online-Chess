@@ -1,4 +1,8 @@
 """
+Helper for the author's thesis files, NOT part of the analysis (it computes nothing and is
+not frozen by the test plan). It only works inside the thesis project, where the repository
+is the folder 'code' next to the thesis folders 'tables' and 'figures'.
+
 Step 3: copy the results of one month into the thesis (added 30 Nov 2026).
 
 After  python analyse.py <data set>  has run, this script copies
@@ -56,5 +60,17 @@ for abb in ABBILDUNGEN:
     z = THESIS / "figures" / f"{abb}_{name}.pdf"
     shutil.copyfile(q, z)
     print(f"{q.name} -> figures/{z.name}")
+
+# Elo constant and Elo curve (konstante_abbildung.py, elo_kurve_abbildung.py); since 21 Dec
+# 2026 these scripts write into figures/<month>/ and tables/<month>/ like the others. The
+# thesis uses them without a month in the file name (only from the exploration month).
+for q in [ORDNER / "tables" / monat / "konstante.tex"] + [
+        ORDNER / "figures" / monat / f"{a}_{t}.{e}"
+        for a in ("konstante", "elo_kurve") for t in ("blitz", "bullet") for e in ("pdf", "png")] + [
+        ORDNER / "figures" / monat / "sessions.pdf"]:  # sessions figure (Appendix E.1)
+    if q.exists():
+        z = THESIS / q.parent.parent.name / q.name
+        shutil.copyfile(q, z)
+        print(f"{q.name} -> {q.parent.parent.name}/{z.name}")
 
 print("Fertig. Jetzt kompilieren und die roten Markierungen (fehlende Zahlen) pruefen.")

@@ -22,6 +22,7 @@ Run (set the token first: $env:HF_TOKEN = "hf_..."):
     python daten_vorbereiten.py 2025 3 50 10      # ... at least 50 games, 10 % of the players
     python daten_vorbereiten.py 2025 3 --nur-bauen  # only rebuild the data set (parts already downloaded)
     python daten_vorbereiten.py 2025 5 --nur-laden  # only download the parts, do not build the data set
+    python daten_vorbereiten.py 2025 5 50 10 20 --revision de4e636eddf568a9394cc01fb0b9e1da04a6babf  # fixed version of the data
     python daten_vorbereiten.py 2025 4 50 10 10   # April 2025: another 10 % of the players (groups 10-19)
     python daten_vorbereiten.py 2025 3 --nur-bauen --alle-pausen  # without the 30-minute limit
 """
@@ -40,6 +41,15 @@ NUR_LADEN = "--nur-laden" in sys.argv          # only step a), download without 
 # only after at most 30 minutes, and write them to a separate file. The main data set and the
 # main analysis are unchanged; analyse.py restricts the main sample by pause_min itself.
 ALLE_PAUSEN = "--alle-pausen" in sys.argv
+# Optional (added 21 Dec 2026, reproducibility): '--revision <commit>' downloads the parts of a
+# fixed version of the Hugging Face data set instead of the newest one. The thesis used the
+# revision de4e636eddf568a9394cc01fb0b9e1da04a6babf (see README). Without the option the
+# newest version is used, as before.
+REVISION = None
+if "--revision" in sys.argv:
+    _i = sys.argv.index("--revision")
+    REVISION = sys.argv[_i + 1]
+    del sys.argv[_i:_i + 2]
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 YEAR = int(ARGS[0]) if len(ARGS) > 0 else 2025
 MONTH = int(ARGS[1]) if len(ARGS) > 1 else 3
@@ -79,7 +89,8 @@ def verbindung():
 
 
 def quelle(name):
-    return f"hf://datasets/{REPO}/{name}"
+    rev = f"@{REVISION}" if REVISION else ""
+    return f"hf://datasets/{REPO}{rev}/{name}"
 
 
 def lade_spalten():
@@ -88,11 +99,16 @@ def lade_spalten():
     if not token:
         sys.exit('Kein Token gefunden. Bitte zuerst eingeben:  $env:HF_TOKEN = "hf_..."')
     prefix = f"data/year={YEAR}/month={MONTH:02d}/"
-    alle = HfApi().list_repo_files(REPO, repo_type="dataset")
+    api = HfApi()
+    alle = api.list_repo_files(REPO, repo_type="dataset", revision=REVISION)
+    # record the version of the data set that was used (added 21 Dec 2026)
+    sha = api.dataset_info(REPO, revision=REVISION).sha
+    print(f"{MONAT}: Version des Datensatzes (Revision) {sha}")
     teile = sorted(f for f in alle if f.startswith(prefix) and f.endswith(".parquet"))
     if not teile:
         sys.exit(f"Keine Dateien fuer {MONAT} gefunden.")
     SPALTEN_DIR.mkdir(parents=True, exist_ok=True)
+    (SPALTEN_DIR / "REVISION.txt").write_text(f"{REPO}@{sha}\n", encoding="utf-8")
 
     con = verbindung()
     con.sql("INSTALL httpfs; LOAD httpfs;")

@@ -19,8 +19,9 @@ Definitions (as in the analysis):
 
 Run:
     python sessions_abbildung.py                                  # March 2025
-    python sessions_abbildung.py <data folder> <out.pdf> --monat 2025-05
-Result: figures/sessions.pdf and key figures in the console
+    python sessions_abbildung.py <data folder> --monat 2025-05
+    python sessions_abbildung.py <data folder> <out.pdf> --monat 2025-05   # other output file
+Result: figures/<month>/sessions.pdf and key figures in the console
 """
 
 import sys
@@ -40,7 +41,10 @@ if "--monat" in sys.argv:
     MONAT = sys.argv[i + 1]
     del sys.argv[i:i + 2]
 DATEN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
-OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else DATEN / "figures" / "sessions.pdf"
+# default output in the repository, folder per month (changed 21 Dec 2026; before: in the
+# data folder); uebernehmen.py copies it into the thesis
+OUT = (Path(sys.argv[2]) if len(sys.argv) > 2
+       else Path(__file__).resolve().parent / "figures" / MONAT / "sessions.pdf")
 SPALTEN = DATEN / "daten" / "spalten" / MONAT / "*.parquet"
 ANALYSE = DATEN / f"analysedaten_{MONAT}.parquet"
 MAX_PAUSE_MIN = 30

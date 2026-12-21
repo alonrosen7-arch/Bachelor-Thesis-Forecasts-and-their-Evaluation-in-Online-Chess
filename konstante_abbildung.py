@@ -18,7 +18,8 @@ before the current one) and only games with a known rating before the previous g
 Run:
     python konstante_abbildung.py analysedaten_2025-03.parquet
 
-Result: figures/konstante_blitz.pdf, figures/konstante_bullet.pdf, tables/konstante.tex
+Result: figures/<month>/konstante_blitz.pdf, figures/<month>/konstante_bullet.pdf (and .png),
+tables/<month>/konstante.tex
 """
 
 import sys
@@ -37,8 +38,6 @@ from corp import diagramm_rahmen, histogramm, zeichne_corp, zerlegung_text
 plt.rcParams["font.family"] = "DejaVu Sans"   # as in the other figures
 
 ORDNER = Path(__file__).resolve().parent
-FIG = ORDNER.parent / "figures"
-TAB = ORDNER.parent / "tables"
 MIN_WERTUNG = 1000
 MIN_PARTIEN = 50                                 # opponent activity, as in analyse.py
 GRENZEN = (300, 1000)                            # search range for the constant
@@ -83,8 +82,14 @@ def main():
           AND r_aenderung_vorher_geg IS NOT NULL  -- opponent's as well (19 Dec 2026)
     """).df()
     df["d"] = df["r"].astype(float) - df["r_geg"].astype(float)
-    FIG.mkdir(exist_ok=True)
-    TAB.mkdir(exist_ok=True)
+    # output in the repository, in a folder per month like analyse.py (changed 21 Dec 2026;
+    # before: directly into the thesis folder ../figures and ../tables, which only worked in
+    # the author's folder structure). uebernehmen.py copies the files into the thesis.
+    monat = pfad.stem.replace("analysedaten_", "")
+    FIG = ORDNER / "figures" / monat
+    TAB = ORDNER / "tables" / monat
+    FIG.mkdir(parents=True, exist_ok=True)
+    TAB.mkdir(parents=True, exist_ok=True)
 
     zeilen = []
     for tempo, g in df.groupby("tempo"):
@@ -153,7 +158,7 @@ def main():
           r"the maximum-likelihood constant maximises the (quasi-)log-likelihood with draws counted as 0.5.",
           r"\end{table}"]
     (TAB / "konstante.tex").write_text("\n".join(z), encoding="utf-8")
-    print("\nGespeichert: figures/konstante_blitz.pdf, figures/konstante_bullet.pdf, tables/konstante.tex")
+    print(f"\nGespeichert: figures/{monat}/konstante_blitz.pdf, figures/{monat}/konstante_bullet.pdf, tables/{monat}/konstante.tex")
 
 
 if __name__ == "__main__":

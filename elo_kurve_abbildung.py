@@ -12,7 +12,7 @@ before the previous game known (the same games as in konstante_abbildung.py).
 Run:
     python elo_kurve_abbildung.py analysedaten_2025-03.parquet
 
-Result: figures/elo_kurve_blitz.pdf, figures/elo_kurve_bullet.pdf (and .png)
+Result: figures/<month>/elo_kurve_blitz.pdf, figures/<month>/elo_kurve_bullet.pdf (and .png)
 """
 
 import sys
@@ -28,7 +28,6 @@ from scipy.optimize import minimize_scalar
 plt.rcParams["font.family"] = "DejaVu Sans"   # as in the other figures
 
 ORDNER = Path(__file__).resolve().parent
-FIG = ORDNER.parent / "figures"
 MIN_WERTUNG = 1000
 MIN_PARTIEN = 50
 GRENZEN = (300, 1000)   # search range for the constant, as in konstante_abbildung.py
@@ -53,7 +52,10 @@ def main():
           AND r_aenderung_vorher_geg IS NOT NULL  -- opponent's as well (19 Dec 2026)
     """).df()
     df["d"] = df["r"].astype(float) - df["r_geg"].astype(float)
-    FIG.mkdir(exist_ok=True)
+    # output in the repository, in a folder per month (changed 21 Dec 2026, see
+    # konstante_abbildung.py); uebernehmen.py copies the files into the thesis
+    FIG = ORDNER / "figures" / pfad.stem.replace("analysedaten_", "")
+    FIG.mkdir(parents=True, exist_ok=True)
 
     for tempo, g in df.groupby("tempo"):
         d, s = g["d"].to_numpy(), g["s"].to_numpy()
