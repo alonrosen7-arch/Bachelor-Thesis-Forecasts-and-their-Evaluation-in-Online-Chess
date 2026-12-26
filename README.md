@@ -126,6 +126,11 @@ run once on May 2025, which is analysed only after the specification was fixed i
 `TESTPLAN_2025-05.md` (committed and tagged before the May data set was built; the raw
 columns of May were downloaded before, but not opened; see the thesis, Section 3.3).
 
+April 2025 was originally planned as the confirmation month and was tested once on 13 November
+2026 (H1 and H2 were supported in both time controls). After that, the sample filters were still
+changed. April therefore counts as exploration, and May 2025 is the new confirmation month. The
+changes since then are listed in the change log of `TESTPLAN_2025-05.md`.
+
 The samples contain different players. Every user name is assigned by a hash to one of
 100 groups: March uses groups 0-9 (the default), April 10-19 and May 20-29 (the last
 argument of `daten_vorbereiten.py`), so no player of the exploration months is in the
