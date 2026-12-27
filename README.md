@@ -95,7 +95,7 @@ exploratory regression with the mean score in the five games before the previous
 
 Step 1 downloads only the needed columns and can be restarted if it is interrupted;
 finished parts are skipped. All random choices (side per game, 10 % player sample) are
-fixed, so every number in the thesis can be reproduced exactly with the same data version
+fixed, so the results of the scripts can be reproduced exactly with the same data version
 and the package versions in `requirements.txt` (the random draws use the hash function of
 DuckDB, which may differ between DuckDB versions).
 
