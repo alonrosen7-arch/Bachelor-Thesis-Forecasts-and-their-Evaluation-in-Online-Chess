@@ -83,6 +83,7 @@ Run the scripts from this folder, in this order.
 | 10 | `python sessions_abbildung.py . --monat 2025-05` (`.` = this folder, where the data are) | time between games and session lengths (players of the main sample) | App. E.1 |
 | 11 | `python steigung_pruefung.py analysedaten_2025-05.parquet` | slope b of the simple Mincer-Zarnowitz regression for other forecasts and subgroups (why the forecast is too extreme) | Ch. 5 |
 | 12 | `python filter_steigung.py analysedaten_2025-05.parquet` | slope b for all normal rated games of the month and with the filters of the main sample added one at a time | Ch. 5 |
+| 13 | `python zusatz_zahlen.py analysedaten_2025-03.parquet analysedaten_2025-05.parquet` | a few numbers the other scripts do not print: median number of games per player, share of games with a rating difference of at most 100 points, effect of a loss with the re-estimated Elo constant | App. A, B |
 
 `corp.py` is a helper module (CORP reliability diagrams and the CORP decomposition of the
 Brier score, Dimitriadis, Gneiting and Jordan 2021) used by `analyse.py`; it is not run on
@@ -110,7 +111,9 @@ before the May data set was built (`TESTPLAN_2025-05.md`). Frozen are the analys
 scripts: `daten_vorbereiten.py`, `analyse.py`, `corp.py`, `zeit_abbildung.py`,
 `konstante_abbildung.py`, `elo_kurve_abbildung.py`, `sessions_abbildung.py`,
 `steigung_pruefung.py`, `filter_steigung.py` and `requirements.txt`. Not frozen are this
-README, `uebernehmen.py` (thesis helper) and the execution record in the test plan. Whether
+README, `uebernehmen.py` (thesis helper), the execution record in the test plan and
+`zusatz_zahlen.py`, which was added on 27 December 2026, after the confirmation run (it only
+prints additional numbers for the appendices and is not part of the tests). Whether
 the frozen files were changed after the tag can be checked with
 
 ```bash
